@@ -1,0 +1,208 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRADE MASTER AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#05080d;color:#e8edf5;font-family:Arial,sans-serif}
+header{padding:18px;border-bottom:1px solid #202a38;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:18px;font-weight:bold;letter-spacing:1px}
+.logo span{color:#18d995}
+.status{font-size:11px;color:#f0b84c}
+main{padding:13px;max-width:1000px;margin:auto}
+.panel{background:#101722;border:1px solid #243044;border-radius:12px;padding:15px;margin-bottom:13px}
+.label{font-size:11px;color:#8492a6;margin-bottom:9px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+select,input,button{background:#080e17;color:#e8edf5;border:1px solid #2b394d;border-radius:8px;padding:11px;font-size:13px}
+select{width:100%;margin-top:7px}
+button{cursor:pointer}
+button.active{border-color:#18d995;color:#18d995;background:#102a25}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.price{font-size:27px;font-weight:bold;margin:8px 0}
+.green{color:#18d995}.red{color:#ff596b}
+.timeframes{display:flex;gap:6px;overflow-x:auto;margin:13px 0}
+.timeframes button{flex-shrink:0}
+#chart{width:100%;height:230px;display:block}
+.coin{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid #243044;font-size:13px}
+.coin small{display:block;color:#8492a6;margin-top:4px}
+.module{padding:13px 0;border-bottom:1px solid #243044;font-size:13px}
+#message,#connection{font-size:12px;color:#8492a6;margin-top:10px}
+footer{text-align:center;color:#718096;font-size:10px;padding:20px}
+@media(min-width:700px){.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:13px}}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">TRADE MASTER <span>AI</span></div>
+<div class="status" id="status">● OFFLINE</div>
+</header>
+<main>
+<section class="panel">
+<div class="row"><strong>MARKET TERMINAL</strong><span class="label">PRO DARK V1.0</span></div>
+<div class="grid">
+<div><div class="label">EXCHANGE</div>
+<select id="exchange">
+<option>binance</option><option>bybit</option><option>okx</option>
+<option>bitget</option><option>kucoin</option><option>gateio</option>
+<option>kraken</option><option>coinbase</option>
+</select></div>
+<div><div class="label">TRADING PAIR</div>
+<select id="symbol">
+<option>BTC/USDT</option><option>ETH/USDT</option>
+<option>SOL/USDT</option><option>BNB/USDT</option>
+<option>XRP/USDT</option>
+</select></div>
+</div>
+</section>
+<div class="layout">
+<div>
+<section class="panel">
+<div class="label">SELECTED ASSET</div>
+<div class="row"><strong id="asset">BTC/USDT</strong><span id="exchangeName">BINANCE</span></div>
+<div class="price" id="price">--</div>
+<div class="label" id="priceInfo">Ожидание подключения рыночных данных</div>
+</section>
+<section class="panel">
+<div class="row"><strong>PRICE CHART</strong><span class="label">OHLCV</span></div>
+<div class="timeframes" id="timeframes">
+<button data-tf="1m">1m</button>
+<button data-tf="5m">5m</button>
+<button data-tf="15m" class="active">15m</button>
+<button data-tf="30m">30m</button>
+<button data-tf="1h">1H</button>
+<button data-tf="4h">4H</button>
+<button data-tf="1d">1D</button>
+<button data-tf="1w">1W</button>
+</div>
+<canvas id="chart"></canvas>
+<div id="message">Сервер пока не подключён.</div>
+</section>
+<section class="panel">
+<div class="row"><strong>AI SIGNAL CENTER</strong><span class="label">ANALYSIS ONLY</span></div>
+<div style="height:15px"></div>
+<div class="row">
+<div><div class="label">SIGNAL</div><strong>WAITING</strong></div>
+<div><div class="label">QUALITY SCORE</div><strong>-- / 100</strong></div>
+</div>
+<p class="label">Сигналы появятся после подключения аналитического движка.</p>
+</section>
+</div>
+<div>
+<section class="panel">
+<div class="row"><strong>TOP CRYPTO</strong><span class="label">TOP 100</span></div>
+<div id="coins" class="label">Ожидание данных...</div>
+</section>
+<section class="panel">
+<strong>AI MODULES</strong>
+<div class="module">01 · ENTRY SCANNER</div>
+<div class="module">02 · COIN FINDER</div>
+<div class="module">03 · BREAKOUT RADAR</div>
+<div class="module">04 · AI ANALYST</div>
+<div class="module">05 · RISK MANAGER</div>
+<div class="module">06 · STRATEGY LAB</div>
+<div class="module">07 · TRADE JOURNAL</div>
+<div class="module">08 · NEWS INTELLIGENCE</div>
+</section>
+<section class="panel">
+<strong>SERVER CONNECTION</strong>
+<div class="label" style="margin-top:14px">BACKEND ADDRESS</div>
+<input id="api" placeholder="https://your-server.com" style="width:100%">
+<button id="connect" style="width:100%;margin-top:10px">CONNECT SERVER</button>
+<div id="connection">Сервер не подключён.</div>
+</section>
+</div>
+</div>
+</main>
+<footer>TRADE MASTER AI · PRO DARK · V1.0<br>NO AUTOMATIC TRADE EXECUTION</footer>
+<script>
+const $=id=>document.getElementById(id);
+let base="",tf="15m",candles=[];
+const fmt=n=>Number(n).toLocaleString("en-US",{maximumFractionDigits:4});
+async function api(path){
+ const r=await fetch(base+path);
+ if(!r.ok)throw Error("HTTP "+r.status);
+ return r.json();
+}
+async function connect(){
+ base=$("api").value.trim().replace(/\/+$/,"");
+ if(!base){$("connection").textContent="Введи адрес сервера";return}
+ try{
+  const h=await api("/health");
+  if(h.status!=="online")throw Error("Сервер не готов");
+  $("status").textContent="● ONLINE";
+  $("status").style.color="#18d995";
+  $("connection").textContent="Подключено · "+h.version;
+  await loadCoins();await loadCandles();
+ }catch(e){
+  $("status").textContent="● OFFLINE";
+  $("connection").textContent="Ошибка соединения: "+e.message;
+ }
+}
+async function loadCoins(){
+ try{
+  const d=await api("/markets/universe?limit=100");
+  $("coins").replaceChildren();
+  d.coins.slice(0,20).forEach(c=>{
+   const row=document.createElement("div");row.className="coin";
+   const left=document.createElement("span");
+   left.textContent=c.symbol+" / USD";
+   const right=document.createElement("span");
+   right.textContent="$"+fmt(c.price_usd);
+   row.append(left,right);
+   $("coins").append(row);
+  });
+ }catch(e){$("coins").textContent="Не удалось загрузить монеты"}
+}
+async function loadCandles(){
+ if(!base)return;
+ const symbol=$("symbol").value;
+ $("asset").textContent=symbol;
+ $("exchangeName").textContent=$("exchange").value.toUpperCase();
+ $("message").textContent="Загружаем свечи...";
+ try{
+  const d=await api("/market/ohlcv?exchange_id="+encodeURIComponent($("exchange").value)+"&symbol="+encodeURIComponent(symbol)+"&timeframe="+tf+"&limit=100");
+  candles=d.candles;
+  draw();
+  if(candles.length){
+   $("price").textContent=fmt(candles[candles.length-1][4]);
+   $("priceInfo").textContent="Последняя цена закрытия";
+   $("message").textContent="Загружено свечей: "+candles.length;
+  }
+ }catch(e){$("message").textContent="Ошибка: "+e.message}
+}
+function draw(){
+ const c=$("chart"),w=c.clientWidth,h=230,r=window.devicePixelRatio||1;
+ c.width=w*r;c.height=h*r;
+ const x=c.getContext("2d");x.scale(r,r);x.clearRect(0,0,w,h);
+ if(!candles.length)return;
+ const vals=candles.flatMap(v=>[v[2],v[3]]);
+ const max=Math.max(...vals),min=Math.min(...vals),range=max-min||1;
+ const top=12,bottom=h-15,step=w/candles.length;
+ const y=v=>bottom-(v-min)/range*(bottom-top);
+ x.strokeStyle="#263244";
+ for(let i=0;i<4;i++){let yy=top+(bottom-top)*i/3;x.beginPath();x.moveTo(0,yy);x.lineTo(w,yy);x.stroke()}
+ candles.forEach((v,i)=>{
+  const xx=i*step+step/2;
+  const color=v[4]>=v[1]?"#18d995":"#ff596b";
+  x.strokeStyle=color;x.fillStyle=color;
+  x.beginPath();x.moveTo(xx,y(v[2]));x.lineTo(xx,y(v[3]));x.stroke();
+  const bh=Math.max(1,Math.abs(y(v[1])-y(v[4])));
+  x.fillRect(xx-step*.3,Math.min(y(v[1]),y(v[4])),step*.6,bh);
+ });
+}
+$("connect").onclick=connect;
+$("symbol").onchange=loadCandles;
+$("exchange").onchange=loadCandles;
+$("timeframes").onclick=e=>{
+ const b=e.target.closest("[data-tf]");if(!b)return;
+ tf=b.dataset.tf;
+ document.querySelectorAll("[data-tf]").forEach(v=>v.classList.remove("active"));
+ b.classList.add("active");loadCandles();
+};
+window.onresize=draw;
+</script>
+</body>
+</html>
