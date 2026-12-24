@@ -716,4 +716,4 @@ async def scanner_top100(
 
         top_coins, ambiguous_symbols = build_unique_coin_map(coins)
 
-        def make_market_item(ticker, ma
+        ddef make_market_item(ticker, market_type):
