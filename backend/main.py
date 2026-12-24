@@ -530,3 +530,66 @@ async def scanner_health():
         "stablecoins_excluded": True,
         "coingecko_api_key_configured": bool(COINGECKO_API_KEY)
     }
+# ==============================
+# AI MARKET ANALYSIS
+# ==============================
+
+import math
+
+
+ANALYSIS_TIMEFRAMES = {
+    "1m": "1m",
+    "3m": "3m",
+    "5m": "5m",
+    "15m": "15m",
+    "30m": "30m",
+    "1h": "1H",
+    "2h": "2H",
+    "4h": "4H",
+    "6h": "6H",
+    "12h": "12H",
+    "1d": "1D",
+    "3d": "3D",
+    "1w": "1W",
+}
+
+
+@app.get("/analysis")
+async def ai_market_analysis(
+    symbol: str = Query(..., description="Coin symbol, for example BTC"),
+    market: str = Query("both", description="spot, swap or both"),
+):
+    symbol = symbol.upper().strip()
+    market = market.lower().strip()
+
+    if market not in ("spot", "swap", "both"):
+        raise HTTPException(
+            status_code=400,
+            detail="Market must be spot, swap or both"
+        )
+
+    if not symbol.isalnum():
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid symbol"
+        )
+
+    return {
+        "status": "success",
+        "scanner": "TRADE MASTER AI",
+        "module": "AI MARKET ANALYSIS",
+        "symbol": symbol,
+        "markets": ["spot", "swap"] if market == "both" else [market],
+        "timeframes": list(ANALYSIS_TIMEFRAMES.keys()),
+        "indicators": [
+            "EMA 20",
+            "EMA 50",
+            "EMA 200",
+            "RSI",
+            "MACD",
+            "VOLUME",
+            "SUPPORT",
+            "RESISTANCE"
+        ],
+        "message": "Analysis module initialized"
+    }
