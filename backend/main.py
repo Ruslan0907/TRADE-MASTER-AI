@@ -224,8 +224,8 @@ async def okx_fallback(
     rows = payload.get("data", [])
     candles = []
 
-    for row in reversed(rows):
-        if len(row) < 6:
+    if len(row) < 9 or row[8] != "1":
+    continue
             continue
         candles.append({
             "timestamp": int(row[0]),
