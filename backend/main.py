@@ -197,6 +197,7 @@ async def markets_universe(
 # ==========================================
 # OKX CANDLES
 # ==========================================
+
 async def okx_fallback(
     limit=100,
     symbol="BTC-USDT",
@@ -224,9 +225,10 @@ async def okx_fallback(
     rows = payload.get("data", [])
     candles = []
 
-    if len(row) < 9 or row[8] != "1":
-    continue
+    for row in reversed(rows):
+        if len(row) < 9 or row[8] != "1":
             continue
+
         candles.append({
             "timestamp": int(row[0]),
             "open": float(row[1]),
@@ -237,6 +239,7 @@ async def okx_fallback(
         })
 
     return candles
+
 
 
 @app.get("/market/ohlcv")
