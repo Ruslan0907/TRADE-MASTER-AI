@@ -1,6 +1,7 @@
-
 import asyncio
 import httpx
+import os
+import time
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
     title="TRADE MASTER AI",
-    version="1.1"
+    version="1.2"
 )
 
 app.add_middleware(
@@ -23,6 +24,8 @@ app.add_middleware(
 OKX_URL = "https://www.okx.com/api/v5/market/candles"
 OKX_TICKERS_URL = "https://www.okx.com/api/v5/market/tickers"
 COINGECKO_URL = "https://api.coingecko.com/api/v3/coins/markets"
+
+COINGECKO_API_KEY = os.getenv("COINGECKO_API_KEY", "").strip()
 
 TIMEFRAMES = {
     "1m": "1m",
@@ -47,6 +50,12 @@ STABLECOINS = {
     "USD1", "GUSD", "FRAX"
 }
 
+# CoinGecko cache
+COINGECKO_CACHE = {}
+COINGECKO_CACHE_TIME = {}
+COINGECKO_CACHE_TTL = 60
+COINGECKO_LOCK = asyncio.Lock()
+
 
 # ==========================================
 # BASIC API
@@ -57,7 +66,7 @@ async def home():
     return {
         "name": "TRADE MASTER AI",
         "status": "online",
-        "version": "1.1",
+        "version": "1.2",
         "exchange": "OKX",
         "scanner": "active"
     }
@@ -103,26 +112,59 @@ async def settings():
 
 
 # ==========================================
-# COINGECKO TOP 100
+# COINGECKO API
 # ==========================================
 
 async def get_coingecko_coins(limit=100):
 
-    async with httpx.AsyncClient(timeout=25) as client:
-
-        response = await client.get(
-            COINGECKO_URL,
-            params={
-                "vs_currency": "usd",
-                "order": "market_cap_desc",
-                "per_page": limit,
-                "page": 1,
-                "sparkline": "false"
-            }
+    if not COINGECKO_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="CoinGecko API key is not configured in Render"
         )
 
-        response.raise_for_status()
-        return response.json()
+    now = time.monotonic()
+    cache_key = int(limit)
+
+    async with COINGECKO_LOCK:
+
+        cached = COINGECKO_CACHE.get(cache_key)
+        cached_time = COINGECKO_CACHE_TIME.get(cache_key, 0)
+
+        if cached is not None and now - cached_time < COINGECKO_CACHE_TTL:
+            return cached
+
+        headers = {
+            "accept": "application/json",
+            "x-cg-demo-api-key": COINGECKO_API_KEY
+        }
+
+        params = {
+            "vs_currency": "usd",
+            "order": "market_cap_desc",
+            "per_page": limit,
+            "page": 1,
+            "sparkline": "false"
+        }
+
+        async with httpx.AsyncClient(timeout=25) as client:
+
+            response = await client.get(
+                COINGECKO_URL,
+                params=params,
+                headers=headers
+            )
+
+            response.raise_for_status()
+            coins = response.json()
+
+        if not isinstance(coins, list):
+            raise ValueError("Invalid CoinGecko response")
+
+        COINGECKO_CACHE[cache_key] = coins
+        COINGECKO_CACHE_TIME[cache_key] = time.monotonic()
+
+        return coins
 
 
 @app.get("/markets/universe")
@@ -140,7 +182,22 @@ async def markets_universe(
             "coins": coins
         }
 
+    except HTTPException:
+        raise
+
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"CoinGecko HTTP error: {e.response.status_code}"
+        )
+
     except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"CoinGecko connection error: {str(e)}"
+        )
+
+    except Exception as e:
         raise HTTPException(
             status_code=502,
             detail=f"CoinGecko error: {str(e)}"
@@ -312,26 +369,19 @@ async def scanner_top100(
 
     try:
 
-        # Get TOP coins and OKX tickers simultaneously.
-
         tasks = [
             get_coingecko_coins(limit)
         ]
 
         if market in ("both", "spot"):
-            tasks.append(
-                get_okx_tickers("SPOT")
-            )
+            tasks.append(get_okx_tickers("SPOT"))
 
         if market in ("both", "swap"):
-            tasks.append(
-                get_okx_tickers("SWAP")
-            )
+            tasks.append(get_okx_tickers("SWAP"))
 
         results = await asyncio.gather(*tasks)
 
         coins = results[0]
-
         position = 1
 
         if market == "both":
@@ -346,18 +396,13 @@ async def scanner_top100(
             spot_tickers = []
             swap_tickers = results[position]
 
-        # Create TOP coin lookup by symbol.
-
         top_coins = {}
 
         for coin in coins:
 
             symbol = coin.get("symbol", "").upper()
 
-            if not symbol:
-                continue
-
-            if symbol in STABLECOINS:
+            if not symbol or symbol in STABLECOINS:
                 continue
 
             if symbol not in top_coins:
@@ -406,10 +451,6 @@ async def scanner_top100(
                 if last <= 0 or volume <= 0:
                     return None
 
-                # SPOT volume is already in USDT.
-                # SWAP volume is in base currency.
-                # Convert SWAP volume into USDT.
-
                 if market_type == "spot":
                     volume_usdt = volume
                 else:
@@ -450,20 +491,14 @@ async def scanner_top100(
 
         for ticker in spot_tickers:
 
-            item = make_market_item(
-                ticker,
-                "spot"
-            )
+            item = make_market_item(ticker, "spot")
 
             if item:
                 spot_results.append(item)
 
         for ticker in swap_tickers:
 
-            item = make_market_item(
-                ticker,
-                "swap"
-            )
+            item = make_market_item(ticker, "swap")
 
             if item:
                 swap_results.append(item)
@@ -505,6 +540,16 @@ async def scanner_top100(
             )
         }
 
+    except HTTPException:
+        raise
+
+    except httpx.HTTPStatusError as e:
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Market data HTTP error: {e.response.status_code}"
+        )
+
     except httpx.HTTPError as e:
 
         raise HTTPException(
@@ -532,7 +577,9 @@ async def scanner_health():
         "status": "ready",
         "exchange": "OKX",
         "ranking_source": "CoinGecko",
+        "coingecko_key_configured": bool(COINGECKO_API_KEY),
         "markets": ["SPOT", "SWAP"],
         "quote_currency": "USDT",
         "minimum_volume_usdt": 1000000
     }
+
