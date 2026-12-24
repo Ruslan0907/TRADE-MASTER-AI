@@ -1,15 +1,16 @@
-
         def make_market_item(ticker, market_type):
             inst_id = str(ticker.get("instId", "")).upper()
 
             if market_type == "SPOT":
-                if not inst_id.endswith("-USDT"):
+                parts = inst_id.split("-")
+                if len(parts) != 2 or parts[1] != "USDT":
                     return None
-                symbol = inst_id[:-5]
+                symbol = parts[0]
             else:
-                if not inst_id.endswith("-USDT-SWAP"):
+                parts = inst_id.split("-")
+                if len(parts) != 3 or parts[1] != "USDT" or parts[2] != "SWAP":
                     return None
-                symbol = inst_id[:-9]
+                symbol = parts[0]
 
             coin = top_coins.get(symbol)
             if not coin:
@@ -18,22 +19,17 @@
             try:
                 last = float(ticker.get("last") or 0)
                 open24h = float(ticker.get("open24h") or 0)
-                volume_currency = float(ticker.get("volCcy24h") or 0)
-                volume_base = float(ticker.get("vol24h") or 0)
+                volume = float(ticker.get("volCcy24h") or 0)
 
                 if market_type == "SPOT":
-                    volume_usdt = (
-                        volume_currency
-                        if volume_currency > 0
-                        else volume_base * last
-                    )
+                    volume_usdt = volume
                 else:
-                    volume_usdt = volume_currency * last
+                    volume_usdt = volume * last
 
                 if last <= 0 or volume_usdt < min_volume_usdt:
                     return None
 
-                change_percent = (
+                change = (
                     ((last - open24h) / open24h) * 100
                     if open24h > 0 else 0
                 )
@@ -47,7 +43,7 @@
                     "market": market_type,
                     "price": last,
                     "volume_24h_usdt": round(volume_usdt, 2),
-                    "change_24h_percent": round(change_percent, 2),
+                    "change_24h_percent": round(change, 2),
                     "high_24h": float(ticker.get("high24h") or 0),
                     "low_24h": float(ticker.get("low24h") or 0)
                 }
@@ -68,15 +64,8 @@
             if item:
                 swap_coins.append(item)
 
-        spot_coins.sort(
-            key=lambda item: item["volume_24h_usdt"],
-            reverse=True
-        )
-
-        swap_coins.sort(
-            key=lambda item: item["volume_24h_usdt"],
-            reverse=True
-        )
+        spot_coins.sort(key=lambda x: x["volume_24h_usdt"], reverse=True)
+        swap_coins.sort(key=lambda x: x["volume_24h_usdt"], reverse=True)
 
         return {
             "status": "success",
@@ -141,3 +130,4 @@ async def scanner_health():
         "sources": ["CoinGecko", "OKX"],
         "markets": ["SPOT", "SWAP"]
     }
+
