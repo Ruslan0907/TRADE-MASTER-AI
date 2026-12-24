@@ -806,9 +806,8 @@ async def ai_market_analysis(
         elif bearish > bullish and strength >= 65:
             direction = "SHORT"
         else:
-            direction = "WAIT"
-
-                signals[current_market] = {
+            direction = "WAIT".
+                    signals[current_market] = {
             "direction": direction,
             "strength": strength,
             "bullish_points": bullish,
