@@ -44,7 +44,7 @@ TIMEFRAMES = {
 }
 
 STABLECOINS = {
-    "USDT", "USDC", "BUSD", "DAI", "TUSD",
+    "USDT", "USDC", "BUSD", "DAI", "TUSD", "RLUSD",
     "FDUSD", "USDE", "USDS", "USDD", "PYUSD",
     "USDP", "UST", "USTC", "EURC", "EURT",
     "USD1", "GUSD", "FRAX", "USDG", "USDX",
