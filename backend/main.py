@@ -1,11 +1,14 @@
 
+import asyncio
 import httpx
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+
 app = FastAPI(
     title="TRADE MASTER AI",
-    version="1.0"
+    version="1.1"
 )
 
 app.add_middleware(
@@ -16,7 +19,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 OKX_URL = "https://www.okx.com/api/v5/market/candles"
+OKX_TICKERS_URL = "https://www.okx.com/api/v5/market/tickers"
 COINGECKO_URL = "https://api.coingecko.com/api/v3/coins/markets"
 
 TIMEFRAMES = {
@@ -35,14 +40,26 @@ TIMEFRAMES = {
     "1w": "1W",
 }
 
+STABLECOINS = {
+    "USDT", "USDC", "BUSD", "DAI", "TUSD",
+    "FDUSD", "USDE", "USDS", "USDD", "PYUSD",
+    "USDP", "UST", "USTC", "EURC", "EURT",
+    "USD1", "GUSD", "FRAX"
+}
+
+
+# ==========================================
+# BASIC API
+# ==========================================
 
 @app.get("/")
 async def home():
     return {
         "name": "TRADE MASTER AI",
         "status": "online",
-        "version": "1.0",
-        "exchange": "OKX"
+        "version": "1.1",
+        "exchange": "OKX",
+        "scanner": "active"
     }
 
 
@@ -75,29 +92,46 @@ async def settings():
         "default_symbol": "BTC/USDT",
         "default_timeframe": "15m",
         "default_limit": 200,
-        "timeframes": list(TIMEFRAMES.keys())
+        "timeframes": list(TIMEFRAMES.keys()),
+        "scanner": {
+            "enabled": True,
+            "markets": ["spot", "swap"],
+            "quote_currency": "USDT",
+            "minimum_volume_usdt": 1000000
+        }
     }
+
+
+# ==========================================
+# COINGECKO TOP 100
+# ==========================================
+
+async def get_coingecko_coins(limit=100):
+
+    async with httpx.AsyncClient(timeout=25) as client:
+
+        response = await client.get(
+            COINGECKO_URL,
+            params={
+                "vs_currency": "usd",
+                "order": "market_cap_desc",
+                "per_page": limit,
+                "page": 1,
+                "sparkline": "false"
+            }
+        )
+
+        response.raise_for_status()
+        return response.json()
 
 
 @app.get("/markets/universe")
 async def markets_universe(
     limit: int = Query(default=100, ge=1, le=250)
 ):
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.get(
-                COINGECKO_URL,
-                params={
-                    "vs_currency": "usd",
-                    "order": "market_cap_desc",
-                    "per_page": limit,
-                    "page": 1,
-                    "sparkline": "false"
-                }
-            )
 
-            response.raise_for_status()
-            coins = response.json()
+    try:
+        coins = await get_coingecko_coins(limit)
 
         return {
             "source": "CoinGecko",
@@ -113,11 +147,16 @@ async def markets_universe(
         )
 
 
+# ==========================================
+# OKX CANDLES
+# ==========================================
+
 async def okx_fallback(
     limit=100,
     symbol="BTC-USDT",
     timeframe="1m"
 ):
+
     if timeframe not in TIMEFRAMES:
         raise ValueError(
             f"Unsupported timeframe: {timeframe}"
@@ -132,6 +171,7 @@ async def okx_fallback(
     }
 
     async with httpx.AsyncClient(timeout=20) as client:
+
         response = await client.get(
             OKX_URL,
             params=params
@@ -148,6 +188,7 @@ async def okx_fallback(
     candles = []
 
     for item in reversed(result.get("data", [])):
+
         candles.append([
             int(item[0]),
             float(item[1]),
@@ -167,6 +208,7 @@ async def market_ohlcv(
     timeframe: str = "15m",
     limit: int = Query(default=200, ge=1, le=300)
 ):
+
     if exchange_id.lower() != "okx":
         raise HTTPException(
             status_code=400,
@@ -196,6 +238,7 @@ async def market_ohlcv(
 
 @app.get("/test-candles")
 async def test_candles():
+
     try:
         data = await okx_fallback(
             limit=5,
@@ -215,3 +258,281 @@ async def test_candles():
             "status": "error",
             "message": str(e)
         }
+
+
+# ==========================================
+# OKX MARKET TICKERS
+# ==========================================
+
+async def get_okx_tickers(inst_type):
+
+    async with httpx.AsyncClient(timeout=25) as client:
+
+        response = await client.get(
+            OKX_TICKERS_URL,
+            params={
+                "instType": inst_type
+            }
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+    if result.get("code") != "0":
+        raise ValueError(
+            f"OKX ticker error: {result.get('msg')}"
+        )
+
+    return result.get("data", [])
+
+
+# ==========================================
+# TOP 100 SCANNER
+# ==========================================
+
+@app.get("/scanner/top100")
+async def scanner_top100(
+
+    min_volume_usdt: float = Query(
+        default=1000000,
+        ge=0
+    ),
+
+    market: str = Query(
+        default="both",
+        pattern="^(both|spot|swap)$"
+    ),
+
+    limit: int = Query(
+        default=100,
+        ge=1,
+        le=250
+    )
+):
+
+    try:
+
+        # Get TOP coins and OKX tickers simultaneously.
+
+        tasks = [
+            get_coingecko_coins(limit)
+        ]
+
+        if market in ("both", "spot"):
+            tasks.append(
+                get_okx_tickers("SPOT")
+            )
+
+        if market in ("both", "swap"):
+            tasks.append(
+                get_okx_tickers("SWAP")
+            )
+
+        results = await asyncio.gather(*tasks)
+
+        coins = results[0]
+
+        position = 1
+
+        if market == "both":
+            spot_tickers = results[position]
+            swap_tickers = results[position + 1]
+
+        elif market == "spot":
+            spot_tickers = results[position]
+            swap_tickers = []
+
+        else:
+            spot_tickers = []
+            swap_tickers = results[position]
+
+        # Create TOP coin lookup by symbol.
+
+        top_coins = {}
+
+        for coin in coins:
+
+            symbol = coin.get("symbol", "").upper()
+
+            if not symbol:
+                continue
+
+            if symbol in STABLECOINS:
+                continue
+
+            if symbol not in top_coins:
+                top_coins[symbol] = {
+                    "name": coin.get("name"),
+                    "id": coin.get("id"),
+                    "rank": coin.get("market_cap_rank")
+                }
+
+        def make_market_item(ticker, market_type):
+
+            inst_id = ticker.get("instId", "")
+
+            if market_type == "spot":
+
+                suffix = "-USDT"
+
+                if not inst_id.endswith(suffix):
+                    return None
+
+                symbol = inst_id[:-len(suffix)]
+
+            else:
+
+                suffix = "-USDT-SWAP"
+
+                if not inst_id.endswith(suffix):
+                    return None
+
+                symbol = inst_id[:-len(suffix)]
+
+            if not symbol or symbol in STABLECOINS:
+                return None
+
+            coin = top_coins.get(symbol)
+
+            if not coin:
+                return None
+
+            try:
+
+                last = float(ticker.get("last", 0))
+                volume = float(ticker.get("volCcy24h", 0))
+                open_price = float(ticker.get("open24h", 0))
+
+                if last <= 0 or volume <= 0:
+                    return None
+
+                # SPOT volume is already in USDT.
+                # SWAP volume is in base currency.
+                # Convert SWAP volume into USDT.
+
+                if market_type == "spot":
+                    volume_usdt = volume
+                else:
+                    volume_usdt = volume * last
+
+                if volume_usdt < min_volume_usdt:
+                    return None
+
+                change_pct = 0
+
+                if open_price > 0:
+                    change_pct = (
+                        (last - open_price) / open_price
+                    ) * 100
+
+                return {
+                    "name": coin["name"],
+                    "coingecko_id": coin["id"],
+                    "market_cap_rank": coin["rank"],
+                    "symbol": symbol,
+                    "instId": inst_id,
+                    "market": market_type.upper(),
+                    "quote": "USDT",
+                    "price": last,
+                    "change_24h_percent": round(
+                        change_pct, 4
+                    ),
+                    "volume_24h_usdt": round(
+                        volume_usdt, 2
+                    )
+                }
+
+            except (TypeError, ValueError):
+                return None
+
+        spot_results = []
+        swap_results = []
+
+        for ticker in spot_tickers:
+
+            item = make_market_item(
+                ticker,
+                "spot"
+            )
+
+            if item:
+                spot_results.append(item)
+
+        for ticker in swap_tickers:
+
+            item = make_market_item(
+                ticker,
+                "swap"
+            )
+
+            if item:
+                swap_results.append(item)
+
+        spot_results.sort(
+            key=lambda x: x["volume_24h_usdt"],
+            reverse=True
+        )
+
+        swap_results.sort(
+            key=lambda x: x["volume_24h_usdt"],
+            reverse=True
+        )
+
+        return {
+            "status": "success",
+            "scanner": "TRADE MASTER AI",
+            "source": {
+                "ranking": "CoinGecko",
+                "markets": "OKX"
+            },
+            "top_coins_checked": len(coins),
+            "minimum_volume_usdt": min_volume_usdt,
+            "market_filter": market,
+            "quote_currency": "USDT",
+            "results": {
+                "spot": {
+                    "count": len(spot_results),
+                    "coins": spot_results
+                },
+                "swap": {
+                    "count": len(swap_results),
+                    "coins": swap_results
+                }
+            },
+            "total_markets_found": (
+                len(spot_results) +
+                len(swap_results)
+            )
+        }
+
+    except httpx.HTTPError as e:
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Market data connection error: {str(e)}"
+        )
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Scanner error: {str(e)}"
+        )
+
+
+# ==========================================
+# SCANNER HEALTH CHECK
+# ==========================================
+
+@app.get("/scanner/health")
+async def scanner_health():
+
+    return {
+        "scanner": "TRADE MASTER AI",
+        "status": "ready",
+        "exchange": "OKX",
+        "ranking_source": "CoinGecko",
+        "markets": ["SPOT", "SWAP"],
+        "quote_currency": "USDT",
+        "minimum_volume_usdt": 1000000
+    }
