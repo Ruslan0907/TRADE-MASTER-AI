@@ -1,3 +1,4 @@
+
 import asyncio
 import httpx
 import os
@@ -43,11 +44,12 @@ TIMEFRAMES = {
     "1w": "1W",
 }
 
+# Исключаем стейблкоины из торгового сканера
 STABLECOINS = {
     "USDT", "USDC", "BUSD", "DAI", "TUSD",
     "FDUSD", "USDE", "USDS", "USDD", "PYUSD",
     "USDP", "UST", "USTC", "EURC", "EURT",
-    "USD1", "GUSD", "FRAX"
+    "USD1", "GUSD", "FRAX", "USDG"
 }
 
 # CoinGecko cache
@@ -582,4 +584,3 @@ async def scanner_health():
         "quote_currency": "USDT",
         "minimum_volume_usdt": 1000000
     }
-
