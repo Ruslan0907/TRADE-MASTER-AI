@@ -822,6 +822,10 @@ async def ai_market_analysis(
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
-
-
+        return {
+        "status": "success" if results else "error",
+        "results": results,
+        "errors": errors,
+        "signals": signals
+        }        
 
