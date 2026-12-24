@@ -751,14 +751,79 @@ async def ai_market_analysis(
 
     return {
         "status": "success" if results else "error",
-        "scanner": "TRADE MASTER AI",
-        "module": "AI MARKET ANALYSIS",
-        "symbol": symbol,
-        "markets": markets_to_check,
-        "timeframes_checked": list(ANALYSIS_TIMEFRAMES.keys()),
-        "total_timeframes": len(ANALYSIS_TIMEFRAMES),
-        "results": results,
-        "errors": errors
-    }
+        
+    signals = {}
+
+    for current_market, timeframe_data in results.items():
+        bullish = 0
+        bearish = 0
+        total = 0
+        details = []
+
+        for timeframe, data in timeframe_data.items():
+            indicators = data["indicators"]
+
+            trend = indicators["trend"]
+            rsi = indicators["rsi14"]
+            macd_hist = indicators["macd"]["histogram"]
+            volume_ratio = indicators["volume"]["ratio"]
+
+            score = 0
+
+            if trend == "BULLISH":
+                score += 2
+                bullish += 2
+            elif trend == "BEARISH":
+                score -= 2
+                bearish += 2
+
+            if rsi is not None:
+                if rsi > 55:
+                    score += 1
+                    bullish += 1
+                elif rsi < 45:
+                    score -= 1
+                    bearish += 1
+
+            if macd_hist > 0:
+                score += 1
+                bullish += 1
+            elif macd_hist < 0:
+                score -= 1
+                bearish += 1
+
+            if volume_ratio is not None and volume_ratio >= 1:
+                if score > 0:
+                    bullish += 1
+                elif score < 0:
+                    bearish += 1
+
+            total += 4
+
+            details.append({
+                "timeframe": timeframe,
+                "score": score
+            })
+
+        strength = round(
+            max(bullish, bearish) / total * 100
+        ) if total else 0
+
+        if bullish > bearish and strength >= 65:
+            direction = "LONG"
+        elif bearish > bullish and strength >= 65:
+            direction = "SHORT"
+        else:
+            direction = "WAIT"
+
+        signals[current_market] = {
+            "direction": direction,
+            "strength": strength,
+            "bullish_points": bullish,
+            "bearish_points": bearish,
+            "timeframes_analyzed": len(timeframe_data),
+            "details": details
+        }
+
 
 
