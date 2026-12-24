@@ -749,8 +749,6 @@ async def ai_market_analysis(
         if value
     }
 
-    return {
-        "status": "success" if results else "error",
         
     signals = {}
 
