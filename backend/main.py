@@ -24,6 +24,7 @@ TIMEFRAMES = [
     "1h", "4h", "1d", "1w"
 ]
 
+
 @app.get("/")
 def home():
     return {
@@ -32,13 +33,16 @@ def home():
         "version": "1.0"
     }
 
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
+
 @app.get("/exchanges")
 def exchanges():
     return {"exchanges": EXCHANGES}
+
 
 @app.get("/settings")
 def settings():
@@ -47,23 +51,26 @@ def settings():
         "exchanges": EXCHANGES
     }
 
-async def binance_fallback(limit):
-    url = "https://api.binance.com/api/v3/ticker/24hr"
+
+async def bybit_fallback(limit):
+    url = "https://api.bybit.com/v5/market/tickers"
+
+    params = {"category": "linear"}
 
     async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.get(url)
+        response = await client.get(url, params=params)
         response.raise_for_status()
-        tickers = response.json()
+        data = response.json()
 
-    excluded = ("UPUSDT", "DOWNUSDT", "BULLUSDT", "BEARUSDT")
+    if data.get("retCode") != 0:
+        raise Exception(data.get("retMsg", "Bybit API error"))
 
     coins = []
-    for item in tickers:
-        symbol = item["symbol"]
+
+    for item in data["result"]["list"]:
+        symbol = item.get("symbol", "")
 
         if not symbol.endswith("USDT"):
-            continue
-        if symbol.endswith(excluded):
             continue
 
         base = symbol[:-4]
@@ -74,9 +81,9 @@ async def binance_fallback(limit):
             "name": base,
             "current_price": float(item["lastPrice"]),
             "market_cap": None,
-            "total_volume": float(item["quoteVolume"]),
-            "price_change_percentage_24h": float(
-                item["priceChangePercent"]
+            "total_volume": float(item["turnover24h"]),
+            "price_change_percentage_24h": (
+                float(item["price24hPcnt"]) * 100
             )
         })
 
@@ -86,16 +93,18 @@ async def binance_fallback(limit):
     )
 
     return {
-        "source": "Binance",
+        "source": "Bybit",
         "ranking": "24h trading volume, not market capitalization",
         "coins": coins[:limit]
     }
+
 
 @app.get("/markets/universe")
 async def markets_universe(limit: int = 100):
     limit = max(1, min(limit, 100))
 
     url = "https://api.coingecko.com/api/v3/coins/markets"
+
     params = {
         "vs_currency": "usd",
         "order": "market_cap_desc",
@@ -107,27 +116,28 @@ async def markets_universe(limit: int = 100):
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.get(url, params=params)
 
-        if response.status_code == 200:
-            return {
-                "source": "CoinGecko",
-                "ranking": "market capitalization",
-                "coins": response.json()
-            }
+        response.raise_for_status()
 
-    except httpx.HTTPError:
-        pass
+        return {
+            "source": "CoinGecko",
+            "ranking": "market capitalization",
+            "coins": response.json()
+        }
 
-    try:
-        return await binance_fallback(limit)
-    except Exception as error:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Market data unavailable: {str(error)}"
-        )
+    except Exception:
+        try:
+            return await bybit_fallback(limit)
+
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Market data unavailable: {str(error)}"
+            )
+
 
 @app.get("/market/ohlcv")
 def market_ohlcv(
-    exchange_id: str = "binance",
+    exchange_id: str = "bybit",
     symbol: str = "BTC/USDT",
     timeframe: str = "15m",
     limit: int = 200
@@ -138,31 +148,50 @@ def market_ohlcv(
     if timeframe not in TIMEFRAMES:
         raise HTTPException(400, "Unsupported timeframe")
 
-    try:
-        exchange_class = getattr(ccxt, exchange_id)
-        exchange = exchange_class({"enableRateLimit": True})
-        exchange.load_markets()
+    providers = [exchange_id]
 
-        if symbol not in exchange.markets:
-            raise HTTPException(404, "Trading pair not found")
+    if exchange_id == "binance":
+        providers.append("bybit")
 
-        if timeframe not in exchange.timeframes:
-            raise HTTPException(400, "Timeframe not supported")
+    errors = []
 
-        candles = exchange.fetch_ohlcv(
-            symbol,
-            timeframe=timeframe,
-            limit=min(limit, 500)
-        )
+    for provider in providers:
+        try:
+            exchange_class = getattr(ccxt, provider)
 
-        return {
-            "exchange": exchange_id,
-            "symbol": symbol,
-            "timeframe": timeframe,
-            "candles": candles
-        }
+            exchange = exchange_class({
+                "enableRateLimit": True,
+                "timeout": 20000
+            })
 
-    except HTTPException:
-        raise
-    except Exception as error:
-        raise HTTPException(502, str(error))
+            exchange.load_markets()
+
+            if symbol not in exchange.markets:
+                raise Exception("Trading pair not found")
+
+            if timeframe not in exchange.timeframes:
+                raise Exception("Timeframe not supported")
+
+            candles = exchange.fetch_ohlcv(
+                symbol,
+                timeframe=timeframe,
+                limit=max(1, min(limit, 500))
+            )
+
+            if not candles:
+                raise Exception("No candle data received")
+
+            return {
+                "exchange": provider,
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "candles": candles
+            }
+
+        except Exception as error:
+            errors.append(f"{provider}: {str(error)}")
+
+    raise HTTPException(
+        status_code=502,
+        detail="; ".join(errors)
+    )
