@@ -532,12 +532,10 @@ async def scanner_health():
         "stablecoins_excluded": True,
         "coingecko_api_key_configured": bool(COINGECKO_API_KEY)
     }
+
 # ==============================
 # AI MARKET ANALYSIS
 # ==============================
-
-import math
-
 
 ANALYSIS_TIMEFRAMES = {
     "1m": "1m",
@@ -556,16 +554,13 @@ ANALYSIS_TIMEFRAMES = {
 }
 
 
-
 @app.get("/analysis")
 async def ai_market_analysis(
     symbol: str = Query(..., description="Coin symbol, for example BTC"),
     market: str = Query("both", description="spot, swap or both"),
-    timeframe: str = Query("1h", description="Analysis timeframe"),
 ):
     symbol = symbol.upper().strip()
     market = market.lower().strip()
-    timeframe = timeframe.lower().strip()
 
     if market not in ("spot", "swap", "both"):
         raise HTTPException(
@@ -579,28 +574,20 @@ async def ai_market_analysis(
             detail="Invalid symbol"
         )
 
-    if timeframe not in ANALYSIS_TIMEFRAMES:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported timeframe"
-        )
-
     def calculate_ema(values, period):
         if len(values) < period:
             return []
 
         result = [None] * (period - 1)
-        initial = sum(values[:period]) / period
-        result.append(initial)
+        result.append(sum(values[:period]) / period)
 
         multiplier = 2 / (period + 1)
 
         for value in values[period:]:
-            next_value = (
+            result.append(
                 value * multiplier
                 + result[-1] * (1 - multiplier)
             )
-            result.append(next_value)
 
         return result
 
@@ -637,7 +624,7 @@ async def ai_market_analysis(
     def calculate_indicators(candles):
         if len(candles) < 200:
             raise ValueError(
-                f"Not enough candles: {len(candles)}. Need at least 200."
+                f"Not enough closed candles: {len(candles)}"
             )
 
         closes = [c["close"] for c in candles]
@@ -647,22 +634,19 @@ async def ai_market_analysis(
         ema50 = calculate_ema(closes, 50)
         ema200 = calculate_ema(closes, 200)
 
-        rsi = calculate_rsi(closes)
-
         ema12 = calculate_ema(closes, 12)
         ema26 = calculate_ema(closes, 26)
 
-        macd_values = []
-
-        for i in range(len(closes)):
-            if ema12[i] is not None and ema26[i] is not None:
-                macd_values.append(ema12[i] - ema26[i])
+        macd_values = [
+            ema12[i] - ema26[i]
+            for i in range(len(closes))
+            if ema12[i] is not None and ema26[i] is not None
+        ]
 
         signal_values = calculate_ema(macd_values, 9)
 
         macd = macd_values[-1]
         signal = signal_values[-1]
-        histogram = macd - signal
 
         recent_candles = candles[-50:]
 
@@ -687,11 +671,11 @@ async def ai_market_analysis(
                 "ema50": round(ema50[-1], 8),
                 "ema200": round(ema200[-1], 8)
             },
-            "rsi14": rsi,
+            "rsi14": calculate_rsi(closes),
             "macd": {
                 "macd": round(macd, 8),
                 "signal": round(signal, 8),
-                "histogram": round(histogram, 8)
+                "histogram": round(macd - signal, 8)
             },
             "volume": {
                 "current": current_volume,
@@ -705,42 +689,76 @@ async def ai_market_analysis(
             "candles_used": len(candles)
         }
 
-    results = {}
-    errors = {}
-
     markets_to_check = (
         ["spot", "swap"] if market == "both" else [market]
     )
 
-    for current_market in markets_to_check:
+    results = {}
+    errors = {}
+
+    semaphore = asyncio.Semaphore(4)
+
+    async def analyze_one(current_market, timeframe):
         if current_market == "spot":
             inst_id = f"{symbol}-USDT"
         else:
             inst_id = f"{symbol}-USDT-SWAP"
 
         try:
-            candles = await okx_fallback(
-                limit=300,
-                symbol=inst_id,
-                timeframe=timeframe
-            )
+            async with semaphore:
+                candles = await okx_fallback(
+                    limit=300,
+                    symbol=inst_id,
+                    timeframe=timeframe
+                )
 
-            results[current_market] = {
+            indicators = calculate_indicators(candles)
+
+            return current_market, timeframe, {
                 "instId": inst_id,
                 "timeframe": timeframe,
-                "indicators": calculate_indicators(candles)
-            }
+                "indicators": indicators
+            }, None
 
         except Exception as exc:
-            errors[current_market] = str(exc)
+            return current_market, timeframe, None, str(exc)
+
+    tasks = [
+        analyze_one(current_market, timeframe)
+        for current_market in markets_to_check
+        for timeframe in ANALYSIS_TIMEFRAMES
+    ]
+
+    completed = await asyncio.gather(*tasks)
+
+    for current_market, timeframe, data, error in completed:
+        if current_market not in results:
+            results[current_market] = {}
+
+        if current_market not in errors:
+            errors[current_market] = {}
+
+        if data is not None:
+            results[current_market][timeframe] = data
+        else:
+            errors[current_market][timeframe] = error
+
+    errors = {
+        key: value
+        for key, value in errors.items()
+        if value
+    }
 
     return {
         "status": "success" if results else "error",
         "scanner": "TRADE MASTER AI",
         "module": "AI MARKET ANALYSIS",
         "symbol": symbol,
-        "timeframe": timeframe,
+        "markets": markets_to_check,
+        "timeframes_checked": list(ANALYSIS_TIMEFRAMES.keys()),
+        "total_timeframes": len(ANALYSIS_TIMEFRAMES),
         "results": results,
         "errors": errors
     }
+
 
