@@ -553,13 +553,16 @@ ANALYSIS_TIMEFRAMES = {
 }
 
 
+
 @app.get("/analysis")
 async def ai_market_analysis(
     symbol: str = Query(..., description="Coin symbol, for example BTC"),
     market: str = Query("both", description="spot, swap or both"),
+    timeframe: str = Query("1h", description="Analysis timeframe"),
 ):
     symbol = symbol.upper().strip()
     market = market.lower().strip()
+    timeframe = timeframe.lower().strip()
 
     if market not in ("spot", "swap", "both"):
         raise HTTPException(
@@ -573,22 +576,168 @@ async def ai_market_analysis(
             detail="Invalid symbol"
         )
 
+    if timeframe not in ANALYSIS_TIMEFRAMES:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported timeframe"
+        )
+
+    def calculate_ema(values, period):
+        if len(values) < period:
+            return []
+
+        result = [None] * (period - 1)
+        initial = sum(values[:period]) / period
+        result.append(initial)
+
+        multiplier = 2 / (period + 1)
+
+        for value in values[period:]:
+            next_value = (
+                value * multiplier
+                + result[-1] * (1 - multiplier)
+            )
+            result.append(next_value)
+
+        return result
+
+    def calculate_rsi(values, period=14):
+        if len(values) <= period:
+            return None
+
+        gains = []
+        losses = []
+
+        for i in range(1, len(values)):
+            change = values[i] - values[i - 1]
+            gains.append(max(change, 0))
+            losses.append(max(-change, 0))
+
+        avg_gain = sum(gains[:period]) / period
+        avg_loss = sum(losses[:period]) / period
+
+        for i in range(period, len(gains)):
+            avg_gain = (
+                avg_gain * (period - 1) + gains[i]
+            ) / period
+
+            avg_loss = (
+                avg_loss * (period - 1) + losses[i]
+            ) / period
+
+        if avg_loss == 0:
+            return 100.0
+
+        rs = avg_gain / avg_loss
+        return round(100 - (100 / (1 + rs)), 2)
+
+    def calculate_indicators(candles):
+        if len(candles) < 200:
+            raise ValueError(
+                f"Not enough candles: {len(candles)}. Need at least 200."
+            )
+
+        closes = [c["close"] for c in candles]
+        volumes = [c["volume"] for c in candles]
+
+        ema20 = calculate_ema(closes, 20)
+        ema50 = calculate_ema(closes, 50)
+        ema200 = calculate_ema(closes, 200)
+
+        rsi = calculate_rsi(closes)
+
+        ema12 = calculate_ema(closes, 12)
+        ema26 = calculate_ema(closes, 26)
+
+        macd_values = []
+
+        for i in range(len(closes)):
+            if ema12[i] is not None and ema26[i] is not None:
+                macd_values.append(ema12[i] - ema26[i])
+
+        signal_values = calculate_ema(macd_values, 9)
+
+        macd = macd_values[-1]
+        signal = signal_values[-1]
+        histogram = macd - signal
+
+        recent_candles = candles[-50:]
+
+        support = min(c["low"] for c in recent_candles)
+        resistance = max(c["high"] for c in recent_candles)
+
+        current_volume = volumes[-1]
+        average_volume = sum(volumes[-20:]) / 20
+
+        if ema20[-1] > ema50[-1] > ema200[-1]:
+            trend = "BULLISH"
+        elif ema20[-1] < ema50[-1] < ema200[-1]:
+            trend = "BEARISH"
+        else:
+            trend = "NEUTRAL"
+
+        return {
+            "price": closes[-1],
+            "trend": trend,
+            "ema": {
+                "ema20": round(ema20[-1], 8),
+                "ema50": round(ema50[-1], 8),
+                "ema200": round(ema200[-1], 8)
+            },
+            "rsi14": rsi,
+            "macd": {
+                "macd": round(macd, 8),
+                "signal": round(signal, 8),
+                "histogram": round(histogram, 8)
+            },
+            "volume": {
+                "current": current_volume,
+                "average20": round(average_volume, 8),
+                "ratio": round(
+                    current_volume / average_volume, 2
+                ) if average_volume > 0 else None
+            },
+            "support": support,
+            "resistance": resistance,
+            "candles_used": len(candles)
+        }
+
+    results = {}
+    errors = {}
+
+    markets_to_check = (
+        ["spot", "swap"] if market == "both" else [market]
+    )
+
+    for current_market in markets_to_check:
+        if current_market == "spot":
+            inst_id = f"{symbol}-USDT"
+        else:
+            inst_id = f"{symbol}-USDT-SWAP"
+
+        try:
+            candles = await okx_fallback(
+                limit=300,
+                symbol=inst_id,
+                timeframe=timeframe
+            )
+
+            results[current_market] = {
+                "instId": inst_id,
+                "timeframe": timeframe,
+                "indicators": calculate_indicators(candles)
+            }
+
+        except Exception as exc:
+            errors[current_market] = str(exc)
+
     return {
-        "status": "success",
+        "status": "success" if results else "error",
         "scanner": "TRADE MASTER AI",
         "module": "AI MARKET ANALYSIS",
         "symbol": symbol,
-        "markets": ["spot", "swap"] if market == "both" else [market],
-        "timeframes": list(ANALYSIS_TIMEFRAMES.keys()),
-        "indicators": [
-            "EMA 20",
-            "EMA 50",
-            "EMA 200",
-            "RSI",
-            "MACD",
-            "VOLUME",
-            "SUPPORT",
-            "RESISTANCE"
-        ],
-        "message": "Analysis module initialized"
+        "timeframe": timeframe,
+        "results": results,
+        "errors": errors
     }
+
