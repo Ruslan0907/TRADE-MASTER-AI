@@ -757,7 +757,15 @@ async def ai_market_analysis(
         bearish = 0
         total = 0
         details = []
+        short_bullish = 0
+        short_bearish = 0
+        long_bullish = 0
+        long_bearish = 0
 
+        short_count = 0
+        long_count = 0
+
+        volume_confirmations = 0
         for timeframe, data in timeframe_data.items():
             indicators = data["indicators"]
 
@@ -767,28 +775,76 @@ async def ai_market_analysis(
             volume_ratio = indicators["volume"]["ratio"]
 
             score = 0
-
+            if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                short_count += 1
+            else:
+                long_count += 1
             if trend == "BULLISH":
                 score += 2
                 bullish += 2
+
+                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    short_bullish += 2
+                else:
+                    long_bullish += 2
+
             elif trend == "BEARISH":
                 score -= 2
                 bearish += 2
 
-            if rsi is not None:
+                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    short_bearish += 2
+                else:
+                    long_bearish += 2
+
+                  if rsi is not None:
                 if rsi > 55:
                     score += 1
                     bullish += 1
+
+                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                        short_bullish += 1
+                    else:
+                        long_bullish += 1
+
                 elif rsi < 45:
                     score -= 1
                     bearish += 1
 
-            if macd_hist > 0:
+                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                        short_bearish += 1
+                    else:
+                        long_bearish += 1
+
+                        if macd_hist > 0:
                 score += 1
                 bullish += 1
+
+                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    short_bullish += 1
+                else:
+                    long_bullish += 1
+
+                      if macd_hist > 0:
+                score += 1
+                bullish += 1
+
+                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    short_bullish += 1
+                else:
+                    long_bullish += 1
+
             elif macd_hist < 0:
                 score -= 1
                 bearish += 1
+
+                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    short_bearish += 1
+                else:
+                    long_bearish += 1
+
+            if volume_ratio is not None and volume_ratio >= 1.2:
+                volume_confirmations += 1
 
             total += 4
 
