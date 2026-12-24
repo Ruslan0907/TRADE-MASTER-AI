@@ -197,7 +197,6 @@ async def markets_universe(
 # ==========================================
 # OKX CANDLES
 # ==========================================
-
 async def okx_fallback(
     limit=100,
     symbol="BTC-USDT",
