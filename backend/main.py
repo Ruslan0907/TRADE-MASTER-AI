@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
     title="TRADE MASTER AI",
-    version="1.2"
+    version="1.3"
 )
 
 app.add_middleware(
@@ -68,7 +68,7 @@ async def home():
     return {
         "name": "TRADE MASTER AI",
         "status": "online",
-        "version": "1.2",
+        "version": "1.3",
         "exchange": "OKX",
         "scanner": "active"
     }
@@ -398,21 +398,57 @@ async def scanner_top100(
             spot_tickers = []
             swap_tickers = results[position]
 
-        top_coins = {}
+        # ----------------------------------
+        # UNIQUE COINGECKO SYMBOL MAPPING
+        # ----------------------------------
+
+        symbol_candidates = {}
 
         for coin in coins:
 
-            symbol = coin.get("symbol", "").upper()
+            symbol = str(
+                coin.get("symbol", "")
+            ).strip().upper()
 
-            if not symbol or symbol in STABLECOINS:
+            coin_id = str(
+                coin.get("id", "")
+            ).strip()
+
+            if not symbol or not coin_id:
                 continue
 
-            if symbol not in top_coins:
-                top_coins[symbol] = {
-                    "name": coin.get("name"),
-                    "id": coin.get("id"),
-                    "rank": coin.get("market_cap_rank")
-                }
+            if symbol in STABLECOINS:
+                continue
+
+            if symbol not in symbol_candidates:
+                symbol_candidates[symbol] = {}
+
+            # Используем ID как уникальный ключ.
+            # Повтор одного и того же ID не считается конфликтом.
+            symbol_candidates[symbol][coin_id] = {
+                "name": coin.get("name"),
+                "id": coin_id,
+                "rank": coin.get("market_cap_rank")
+            }
+
+        # Разрешаем только символы,
+        # которые принадлежат одной монете CoinGecko.
+        top_coins = {}
+        ambiguous_symbols = []
+
+        for symbol, candidates in symbol_candidates.items():
+
+            if len(candidates) == 1:
+                top_coins[symbol] = next(
+                    iter(candidates.values())
+                )
+
+            else:
+                ambiguous_symbols.append(symbol)
+
+        # ----------------------------------
+        # MARKET ITEM
+        # ----------------------------------
 
         def make_market_item(ticker, market_type):
 
@@ -439,6 +475,7 @@ async def scanner_top100(
             if not symbol or symbol in STABLECOINS:
                 return None
 
+            # Неоднозначные символы отсутствуют в top_coins
             coin = top_coins.get(symbol)
 
             if not coin:
@@ -488,6 +525,10 @@ async def scanner_top100(
             except (TypeError, ValueError):
                 return None
 
+        # ----------------------------------
+        # BUILD SPOT AND SWAP RESULTS
+        # ----------------------------------
+
         spot_results = []
         swap_results = []
 
@@ -518,11 +559,22 @@ async def scanner_top100(
         return {
             "status": "success",
             "scanner": "TRADE MASTER AI",
+            "version": "1.3",
             "source": {
                 "ranking": "CoinGecko",
                 "markets": "OKX"
             },
             "top_coins_checked": len(coins),
+            "mapping": {
+                "method": "unique CoinGecko symbol",
+                "unique_symbols": len(top_coins),
+                "ambiguous_symbols_skipped": len(
+                    ambiguous_symbols
+                ),
+                "ambiguous_symbols": sorted(
+                    ambiguous_symbols
+                )
+            },
             "minimum_volume_usdt": min_volume_usdt,
             "market_filter": market,
             "quote_currency": "USDT",
@@ -582,5 +634,6 @@ async def scanner_health():
         "coingecko_key_configured": bool(COINGECKO_API_KEY),
         "markets": ["SPOT", "SWAP"],
         "quote_currency": "USDT",
-        "minimum_volume_usdt": 1000000
+        "minimum_volume_usdt": 1000000,
+        "mapping_method": "unique CoinGecko symbol"
     }
