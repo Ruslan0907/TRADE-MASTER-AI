@@ -1,4 +1,4 @@
-        def make_market_item(ticker, market_type):
+def make_market_item(ticker, market_type):
             inst_id = str(ticker.get("instId", "")).upper()
 
             if market_type == "SPOT":
