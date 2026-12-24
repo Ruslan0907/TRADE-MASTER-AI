@@ -790,12 +790,6 @@ async def ai_market_analysis(
                 score -= 1
                 bearish += 1
 
-            if volume_ratio is not None and volume_ratio >= 1:
-                if score > 0:
-                    bullish += 1
-                elif score < 0:
-                    bearish += 1
-
             total += 4
 
             details.append({
@@ -814,7 +808,7 @@ async def ai_market_analysis(
         else:
             direction = "WAIT"
 
-        signals[current_market] = {
+                signals[current_market] = {
             "direction": direction,
             "strength": strength,
             "bullish_points": bullish,
@@ -822,10 +816,11 @@ async def ai_market_analysis(
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
-        return {
+
+    return {
         "status": "success" if results else "error",
         "results": results,
         "errors": errors,
         "signals": signals
-        }        
+    }       
 
