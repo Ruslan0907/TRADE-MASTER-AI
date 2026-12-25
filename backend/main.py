@@ -753,6 +753,7 @@ async def ai_market_analysis(
     signals = {}
 
 
+    
     for current_market, timeframe_data in results.items():
         bullish = 0
         bearish = 0
@@ -767,6 +768,19 @@ async def ai_market_analysis(
         short_count = 0
         long_count = 0
         volume_confirmations = 0
+
+        short_neutral = 0
+        long_neutral = 0
+
+        short_rsi_bullish = 0
+        short_rsi_bearish = 0
+        long_rsi_bullish = 0
+        long_rsi_bearish = 0
+
+        short_macd_bullish = 0
+        short_macd_bearish = 0
+        long_macd_bullish = 0
+        long_macd_bearish = 0
 
         for timeframe, data in timeframe_data.items():
             indicators = data["indicators"]
@@ -805,6 +819,12 @@ async def ai_market_analysis(
                 else:
                     long_bearish += 2
 
+            else:
+                if is_short:
+                    short_neutral += 1
+                else:
+                    long_neutral += 1
+
             if rsi is not None:
                 if rsi > 55:
                     score += 1
@@ -812,8 +832,10 @@ async def ai_market_analysis(
 
                     if is_short:
                         short_bullish += 1
+                        short_rsi_bullish += 1
                     else:
                         long_bullish += 1
+                        long_rsi_bullish += 1
 
                 elif rsi < 45:
                     score -= 1
@@ -821,8 +843,10 @@ async def ai_market_analysis(
 
                     if is_short:
                         short_bearish += 1
+                        short_rsi_bearish += 1
                     else:
                         long_bearish += 1
+                        long_rsi_bearish += 1
 
             if macd_hist > 0:
                 score += 1
@@ -830,8 +854,10 @@ async def ai_market_analysis(
 
                 if is_short:
                     short_bullish += 1
+                    short_macd_bullish += 1
                 else:
                     long_bullish += 1
+                    long_macd_bullish += 1
 
             elif macd_hist < 0:
                 score -= 1
@@ -839,8 +865,10 @@ async def ai_market_analysis(
 
                 if is_short:
                     short_bearish += 1
+                    short_macd_bearish += 1
                 else:
                     long_bearish += 1
+                    long_macd_bearish += 1
 
             if volume_ratio is not None and volume_ratio >= 1.2:
                 volume_confirmations += 1
@@ -851,6 +879,44 @@ async def ai_market_analysis(
                 "timeframe": timeframe,
                 "score": score
             })
+
+        short_momentum_bullish = (
+            short_rsi_bullish + short_macd_bullish
+        )
+
+        short_momentum_bearish = (
+            short_rsi_bearish + short_macd_bearish
+        )
+
+        long_momentum_bullish = (
+            long_rsi_bullish + long_macd_bullish
+        )
+
+        long_momentum_bearish = (
+            long_rsi_bearish + long_macd_bearish
+        )
+
+        momentum_bullish = (
+            short_momentum_bullish + long_momentum_bullish
+        )
+
+        momentum_bearish = (
+            short_momentum_bearish + long_momentum_bearish
+        )
+
+        trend_conflict = (
+            (short_bullish > short_bearish and long_bearish > long_bullish)
+            or
+            (short_bearish > short_bullish and long_bullish > long_bearish)
+        )
+
+        momentum_conflict = (
+            (short_momentum_bullish > short_momentum_bearish
+             and long_momentum_bearish > long_momentum_bullish)
+            or
+            (short_momentum_bearish > short_momentum_bullish
+             and long_momentum_bullish > long_momentum_bearish)
+        )
 
         strength = round(
             max(bullish, bearish) / total * 100
@@ -882,6 +948,16 @@ async def ai_market_analysis(
             "long_bullish": long_bullish,
             "long_bearish": long_bearish,
             "volume_confirmations": volume_confirmations,
+            "short_momentum_bullish": short_momentum_bullish,
+            "short_momentum_bearish": short_momentum_bearish,
+            "long_momentum_bullish": long_momentum_bullish,
+            "long_momentum_bearish": long_momentum_bearish,
+            "momentum_bullish": momentum_bullish,
+            "momentum_bearish": momentum_bearish,
+            "short_neutral": short_neutral,
+            "long_neutral": long_neutral,
+            "trend_conflict": trend_conflict,
+            "momentum_conflict": momentum_conflict,
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
