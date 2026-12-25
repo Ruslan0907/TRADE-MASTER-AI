@@ -765,6 +765,11 @@ async def ai_market_analysis(
         long_bullish = 0
         long_bearish = 0
 
+        short_trend_bullish = 0
+        short_trend_bearish = 0
+        long_trend_bullish = 0
+        long_trend_bearish = 0
+
         short_count = 0
         long_count = 0
         volume_confirmations = 0
@@ -807,8 +812,10 @@ async def ai_market_analysis(
 
                 if is_short:
                     short_bullish += 2
+                    short_trend_bullish += 2
                 else:
                     long_bullish += 2
+                    long_trend_bullish += 2
 
             elif trend == "BEARISH":
                 score -= 2
@@ -816,8 +823,10 @@ async def ai_market_analysis(
 
                 if is_short:
                     short_bearish += 2
+                    short_trend_bearish += 2
                 else:
                     long_bearish += 2
+                    long_trend_bearish += 2
 
             else:
                 if is_short:
@@ -905,17 +914,27 @@ async def ai_market_analysis(
         )
 
         trend_conflict = (
-            (short_bullish > short_bearish and long_bearish > long_bullish)
+            (
+                short_trend_bullish > short_trend_bearish
+                and long_trend_bearish > long_trend_bullish
+            )
             or
-            (short_bearish > short_bullish and long_bullish > long_bearish)
+            (
+                short_trend_bearish > short_trend_bullish
+                and long_trend_bullish > long_trend_bearish
+            )
         )
 
         momentum_conflict = (
-            (short_momentum_bullish > short_momentum_bearish
-             and long_momentum_bearish > long_momentum_bullish)
+            (
+                short_momentum_bullish > short_momentum_bearish
+                and long_momentum_bearish > long_momentum_bullish
+            )
             or
-            (short_momentum_bearish > short_momentum_bullish
-             and long_momentum_bullish > long_momentum_bearish)
+            (
+                short_momentum_bearish > short_momentum_bullish
+                and long_momentum_bullish > long_momentum_bearish
+            )
         )
 
         strength = round(
@@ -947,6 +966,10 @@ async def ai_market_analysis(
             "short_bearish": short_bearish,
             "long_bullish": long_bullish,
             "long_bearish": long_bearish,
+            "short_trend_bullish": short_trend_bullish,
+            "short_trend_bearish": short_trend_bearish,
+            "long_trend_bullish": long_trend_bullish,
+            "long_trend_bearish": long_trend_bearish,
             "volume_confirmations": volume_confirmations,
             "short_momentum_bullish": short_momentum_bullish,
             "short_momentum_bearish": short_momentum_bearish,
