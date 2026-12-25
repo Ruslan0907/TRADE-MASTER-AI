@@ -1004,10 +1004,59 @@ async def ai_market_analysis(
         ):
             direction = "SHORT"
 
+        # SIGNAL EXPLANATION ENGINE 2.0
+
+        explanation = []
+
+        if trend_conflict:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды противоречат друг другу."
+            )
+        elif short_trend_bullish > short_trend_bearish and long_trend_bullish > long_trend_bearish:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают рост."
+            )
+        elif short_trend_bearish > short_trend_bullish and long_trend_bearish > long_trend_bullish:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают снижение."
+            )
+
+        if momentum_conflict:
+            explanation.append(
+                "Импульс на разных таймфреймах направлен в разные стороны."
+            )
+        elif momentum_bullish > momentum_bearish:
+            explanation.append(
+                "Общий импульс преимущественно бычий."
+            )
+        elif momentum_bearish > momentum_bullish:
+            explanation.append(
+                "Общий импульс преимущественно медвежий."
+            )
+
+        if volume_quality < 35:
+            explanation.append(
+                "Подтверждение объёмом слабое."
+            )
+        elif volume_quality >= 60:
+            explanation.append(
+                "Объём подтверждает движение рынка."
+            )
+        else:
+            explanation.append(
+                "Подтверждение объёмом умеренное."
+            )
+
+        if direction == "WAIT":
+            explanation.append(
+                "Сигнал не подтверждён: условия входа недостаточно согласованы."
+            )
+            
         signals[current_market] = {
             "direction": direction,
             "strength": strength,
             "signal_quality": signal_quality,
+            "explanation": explanation,
             "trend_quality": round(trend_quality),
             "momentum_quality": round(momentum_quality),
             "volume_quality": round(volume_quality),
