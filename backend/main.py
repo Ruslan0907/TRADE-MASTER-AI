@@ -1036,5 +1036,10 @@ async def ai_market_analysis(
             "details": details
         }
 
-
+    return {
+        "status": "success" if results else "error",
+        "results": results,
+        "errors": errors,
+        "signals": signals
+    }
 
