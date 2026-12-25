@@ -752,11 +752,13 @@ async def ai_market_analysis(
         
     signals = {}
 
+
     for current_market, timeframe_data in results.items():
         bullish = 0
         bearish = 0
         total = 0
         details = []
+
         short_bullish = 0
         short_bearish = 0
         long_bullish = 0
@@ -764,8 +766,8 @@ async def ai_market_analysis(
 
         short_count = 0
         long_count = 0
-
         volume_confirmations = 0
+
         for timeframe, data in timeframe_data.items():
             indicators = data["indicators"]
 
@@ -775,15 +777,21 @@ async def ai_market_analysis(
             volume_ratio = indicators["volume"]["ratio"]
 
             score = 0
-            if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+
+            is_short = timeframe in (
+                "1m", "3m", "5m", "15m", "30m", "1h"
+            )
+
+            if is_short:
                 short_count += 1
             else:
                 long_count += 1
+
             if trend == "BULLISH":
                 score += 2
                 bullish += 2
 
-                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                if is_short:
                     short_bullish += 2
                 else:
                     long_bullish += 2
@@ -792,7 +800,7 @@ async def ai_market_analysis(
                 score -= 2
                 bearish += 2
 
-                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                if is_short:
                     short_bearish += 2
                 else:
                     long_bearish += 2
@@ -802,7 +810,7 @@ async def ai_market_analysis(
                     score += 1
                     bullish += 1
 
-                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    if is_short:
                         short_bullish += 1
                     else:
                         long_bullish += 1
@@ -811,34 +819,16 @@ async def ai_market_analysis(
                     score -= 1
                     bearish += 1
 
-                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                    if is_short:
                         short_bearish += 1
                     else:
                         long_bearish += 1
 
-                elif rsi < 45:
-                    score -= 1
-                    bearish += 1
-
-                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
-                        short_bearish += 1
-                    else:
-                        long_bearish += 1
-
-                        if macd_hist > 0:
+            if macd_hist > 0:
                 score += 1
                 bullish += 1
 
-                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
-                    short_bullish += 1
-                else:
-                    long_bullish += 1
-
-                      if macd_hist > 0:
-                score += 1
-                bullish += 1
-
-                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                if is_short:
                     short_bullish += 1
                 else:
                     long_bullish += 1
@@ -847,7 +837,7 @@ async def ai_market_analysis(
                 score -= 1
                 bearish += 1
 
-                if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                if is_short:
                     short_bearish += 1
                 else:
                     long_bearish += 1
@@ -866,18 +856,32 @@ async def ai_market_analysis(
             max(bullish, bearish) / total * 100
         ) if total else 0
 
-        if bullish > bearish and strength >= 65:
+        direction = "WAIT"
+
+        if (
+            short_bullish > short_bearish
+            and long_bullish > long_bearish
+            and strength >= 65
+        ):
             direction = "LONG"
-        elif bearish > bullish and strength >= 65:
+
+        elif (
+            short_bearish > short_bullish
+            and long_bearish > long_bullish
+            and strength >= 65
+        ):
             direction = "SHORT"
-        else:
-            direction = "WAIT"
-            
+
         signals[current_market] = {
             "direction": direction,
             "strength": strength,
             "bullish_points": bullish,
             "bearish_points": bearish,
+            "short_bullish": short_bullish,
+            "short_bearish": short_bearish,
+            "long_bullish": long_bullish,
+            "long_bearish": long_bearish,
+            "volume_confirmations": volume_confirmations,
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
@@ -887,5 +891,6 @@ async def ai_market_analysis(
         "results": results,
         "errors": errors,
         "signals": signals
-    }       
+    }
+
 
