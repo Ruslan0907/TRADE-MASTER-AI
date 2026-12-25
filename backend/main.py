@@ -889,6 +889,7 @@ async def ai_market_analysis(
                 "score": score
             })
 
+        
         short_momentum_bullish = (
             short_rsi_bullish + short_macd_bullish
         )
@@ -941,6 +942,52 @@ async def ai_market_analysis(
             max(bullish, bearish) / total * 100
         ) if total else 0
 
+        # SIGNAL QUALITY ENGINE 2.0
+
+        trend_total = (
+            short_trend_bullish
+            + short_trend_bearish
+            + long_trend_bullish
+            + long_trend_bearish
+        )
+
+        momentum_total = (
+            momentum_bullish + momentum_bearish
+        )
+
+        trend_quality = (
+            max(
+                short_trend_bullish + long_trend_bullish,
+                short_trend_bearish + long_trend_bearish
+            ) / trend_total * 100
+        ) if trend_total else 0
+
+        momentum_quality = (
+            max(momentum_bullish, momentum_bearish)
+            / momentum_total * 100
+        ) if momentum_total else 0
+
+        volume_quality = (
+            volume_confirmations
+            / len(timeframe_data) * 100
+        ) if timeframe_data else 0
+
+        signal_quality = round(
+            trend_quality * 0.40
+            + momentum_quality * 0.35
+            + volume_quality * 0.25
+        )
+
+        if trend_conflict:
+            signal_quality -= 10
+
+        if momentum_conflict:
+            signal_quality -= 10
+
+        signal_quality = max(
+            0, min(100, signal_quality)
+        )
+
         direction = "WAIT"
 
         if (
@@ -960,6 +1007,10 @@ async def ai_market_analysis(
         signals[current_market] = {
             "direction": direction,
             "strength": strength,
+            "signal_quality": signal_quality,
+            "trend_quality": round(trend_quality),
+            "momentum_quality": round(momentum_quality),
+            "volume_quality": round(volume_quality),
             "bullish_points": bullish,
             "bearish_points": bearish,
             "short_bullish": short_bullish,
@@ -985,11 +1036,5 @@ async def ai_market_analysis(
             "details": details
         }
 
-    return {
-        "status": "success" if results else "error",
-        "results": results,
-        "errors": errors,
-        "signals": signals
-    }
 
 
