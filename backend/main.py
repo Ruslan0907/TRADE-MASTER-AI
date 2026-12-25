@@ -1016,7 +1016,26 @@ async def ai_market_analysis(
 
         # SIGNAL EXPLANATION ENGINE 2.0
 
+
         explanation = []
+
+        if long_timeframes:
+            explanation.append(
+                "LONG поддерживают таймфреймы: "
+                + ", ".join(long_timeframes) + "."
+            )
+
+        if short_timeframes:
+            explanation.append(
+                "SHORT поддерживают таймфреймы: "
+                + ", ".join(short_timeframes) + "."
+            )
+
+        if neutral_timeframes:
+            explanation.append(
+                "Нейтральные таймфреймы: "
+                + ", ".join(neutral_timeframes) + "."
+            )
 
         if trend_conflict:
             explanation.append(
