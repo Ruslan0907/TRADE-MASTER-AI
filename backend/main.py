@@ -787,6 +787,10 @@ async def ai_market_analysis(
         long_macd_bullish = 0
         long_macd_bearish = 0
 
+        long_timeframes = []
+        short_timeframes = []
+        neutral_timeframes = []
+
         for timeframe, data in timeframe_data.items():
             indicators = data["indicators"]
 
@@ -888,6 +892,12 @@ async def ai_market_analysis(
                 "timeframe": timeframe,
                 "score": score
             })
+            if score > 0:
+                long_timeframes.append(timeframe)
+            elif score < 0:
+                short_timeframes.append(timeframe)
+            else:
+                neutral_timeframes.append(timeframe)
 
         
         short_momentum_bullish = (
@@ -1057,6 +1067,9 @@ async def ai_market_analysis(
             "strength": strength,
             "signal_quality": signal_quality,
             "explanation": explanation,
+            "long_timeframes": long_timeframes,
+            "short_timeframes": short_timeframes,
+            "neutral_timeframes": neutral_timeframes,
             "trend_quality": round(trend_quality),
             "momentum_quality": round(momentum_quality),
             "volume_quality": round(volume_quality),
