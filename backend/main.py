@@ -797,7 +797,7 @@ async def ai_market_analysis(
                 else:
                     long_bearish += 2
 
-                  if rsi is not None:
+            if rsi is not None:
                 if rsi > 55:
                     score += 1
                     bullish += 1
@@ -806,6 +806,15 @@ async def ai_market_analysis(
                         short_bullish += 1
                     else:
                         long_bullish += 1
+
+                elif rsi < 45:
+                    score -= 1
+                    bearish += 1
+
+                    if timeframe in ("1m", "3m", "5m", "15m", "30m", "1h"):
+                        short_bearish += 1
+                    else:
+                        long_bearish += 1
 
                 elif rsi < 45:
                     score -= 1
