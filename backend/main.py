@@ -1817,11 +1817,15 @@ async def ai_market_analysis(
                         final_trade_score += 10
 
                     if diagnostic_rr3 is not None:
-                        if diagnostic_rr3 >= 2.0:
+                        diagnostic_rr3_score = round(
+                            diagnostic_rr3, 2
+                        )
+
+                        if diagnostic_rr3_score >= 2.0:
                             final_trade_score += 30
-                        elif diagnostic_rr3 >= 1.5:
+                        elif diagnostic_rr3_score >= 1.5:
                             final_trade_score += 20
-                        elif diagnostic_rr3 >= 1.0:
+                        elif diagnostic_rr3_score >= 1.0:
                             final_trade_score += 10
 
                     if diagnostic_passed:
