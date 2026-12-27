@@ -1519,6 +1519,21 @@ async def ai_market_analysis(
                             )
 
                     entry_score = min(entry_score, 100)
+                    if entry_score >= 80:
+                        entry_grade = "A"
+                        entry_grade_label = "STRONG"
+
+                    elif entry_score >= 60:
+                        entry_grade = "B"
+                        entry_grade_label = "GOOD"
+
+                    elif entry_score >= 40:
+                        entry_grade = "C"
+                        entry_grade_label = "MODERATE"
+
+                    else:
+                        entry_grade = "D"
+                        entry_grade_label = "WEAK"
                     entry_quality = "UNAVAILABLE"
                     entry_warning = []
 
@@ -1810,6 +1825,8 @@ async def ai_market_analysis(
                         ) if ema50_distance_pct is not None else None,
 
                         "entry_score": entry_score,
+                        "entry_grade": entry_grade,
+                        "entry_grade_label": entry_grade_label,
                         "entry_score_reasons": entry_score_reasons,
 
                         "entry_price": round(diagnostic_entry, 8),
