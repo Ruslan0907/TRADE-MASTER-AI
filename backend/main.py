@@ -1805,7 +1805,7 @@ async def ai_market_analysis(
                         diagnostic_status = "warning"
                     else:
                         diagnostic_status = "passed"
-                    # FINAL TRADE QUALITY 2.7
+                    # FINAL TRADE QUALITY 2.9
 
                     final_trade_score = 0
 
@@ -1840,26 +1840,24 @@ async def ai_market_analysis(
                     final_trade_score = round(
                         max(0, min(100, final_trade_score))
                     )
+
                     if final_trade_score >= 80:
                         final_trade_grade = "A"
                         final_trade_label = "EXCELLENT"
-
                     elif final_trade_score >= 65:
                         final_trade_grade = "B"
                         final_trade_label = "GOOD"
-
                     elif final_trade_score >= 50:
                         final_trade_grade = "C"
                         final_trade_label = "MODERATE"
-
                     elif final_trade_score >= 35:
                         final_trade_grade = "D"
                         final_trade_label = "WEAK"
-
                     else:
                         final_trade_grade = "F"
                         final_trade_label = "VERY WEAK"
-                    # TRADE DECISION ENGINE 2.8
+
+                    # TRADE DECISION ENGINE 2.9
 
                     trade_decision = "CAUTION"
                     trade_decision_reasons = []
@@ -1879,24 +1877,28 @@ async def ai_market_analysis(
                         trade_decision_reasons.append(
                             "Trade quality below minimum requirements"
                         )
-
                     elif (
                         risk_level == "LOW"
                         and final_trade_score >= 65
                         and entry_quality != "POOR"
+                        and ema_alignment != "MIXED"
                         and diagnostic_status == "passed"
+                        and diagnostic_rr1 is not None
+                        and diagnostic_rr1 >= 0.8
                     ):
                         trade_decision = "APPROVED"
                         trade_decision_reasons.append(
-                            "All technical conditions satisfied"
+                            "All technical and reward-risk conditions satisfied"
                         )
 
                     else:
                         trade_decision = "CAUTION"
                         trade_decision_reasons.append(
-                            "Some technical conditions require caution"
+                            "Trade quality or reward-risk conditions require caution"
                         )
-                     # RISK EXPLANATION 2.8
+
+                    # RISK EXPLANATION 2.9
+                        
 
                     risk_explanation = []
 
