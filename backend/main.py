@@ -2141,9 +2141,26 @@ async def ai_market_analysis(
 
         elif risk_decision in ("APPROVED", "CAUTION"):
             integrated_trade_decision = "CAUTION"
-            integrated_trade_reasons = (
+
+            integrated_trade_reasons = list(
                 selected_risk.get("trade_decision_reasons", [])
             )
+
+            if not entry_ready:
+                integrated_trade_reasons.append(
+                    "Entry conditions are not fully confirmed"
+                )
+
+                missing_conditions = (
+                    long_missing_conditions
+                    if direction == "LONG"
+                    else short_missing_conditions
+                )
+
+
+                integrated_trade_reasons.extend(
+                    missing_conditions
+                )
 
         else:
             integrated_trade_decision = "UNAVAILABLE"
