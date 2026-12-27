@@ -1177,7 +1177,8 @@ async def ai_market_analysis(
                     + "; ".join(short_missing_conditions) + "."
                 )
         
-        # RISK ENGINE 2.1 — ATR + SUPPORT / RESISTANCE
+        
+        # RISK ENGINE 2.2 — ATR + STRUCTURAL RISK CONTROL
 
         risk = None
 
@@ -1198,94 +1199,104 @@ async def ai_market_analysis(
                 and atr > 0
             ):
                 stop_distance = atr * 1.5
+                max_stop_distance = atr * 2.0
+                structural_buffer = atr * 0.2
 
                 if direction == "LONG":
                     atr_stop_loss = entry_price - stop_distance
+
                     atr_take_profit_1 = entry_price + atr
                     atr_take_profit_2 = entry_price + atr * 2
                     atr_take_profit_3 = entry_price + atr * 3
 
                     structural_stop = (
-                        support if support is not None
+                        support - structural_buffer
+                        if support is not None
                         and 0 < support < entry_price
                         else None
                     )
 
-                    if structural_stop is not None:
+                    if (
+                        structural_stop is not None
+                        and entry_price - structural_stop <= max_stop_distance
+                    ):
                         stop_loss = min(
                             atr_stop_loss,
-                            structural_stop - atr * 0.2
+                            structural_stop
                         )
                     else:
                         stop_loss = atr_stop_loss
 
                     structural_target = (
-                        resistance if resistance is not None
+                        resistance
+                        if resistance is not None
                         and resistance > entry_price
                         else None
                     )
 
+                    targets = [
+                        atr_take_profit_1,
+                        atr_take_profit_2,
+                        atr_take_profit_3
+                    ]
+
                     if structural_target is not None:
-                        take_profit_1 = min(
-                            atr_take_profit_1,
-                            structural_target
-                        )
-                        take_profit_2 = min(
-                            atr_take_profit_2,
-                            structural_target
-                        )
-                        take_profit_3 = min(
-                            atr_take_profit_3,
-                            structural_target
-                        )
-                    else:
-                        take_profit_1 = atr_take_profit_1
-                        take_profit_2 = atr_take_profit_2
-                        take_profit_3 = atr_take_profit_3
+                        targets = [
+                            min(target, structural_target)
+                            for target in targets
+                        ]
+
+                    take_profit_1 = targets[0]
+                    take_profit_2 = targets[1]
+                    take_profit_3 = targets[2]
 
                 else:
                     atr_stop_loss = entry_price + stop_distance
+
                     atr_take_profit_1 = entry_price - atr
                     atr_take_profit_2 = entry_price - atr * 2
                     atr_take_profit_3 = entry_price - atr * 3
 
                     structural_stop = (
-                        resistance if resistance is not None
+                        resistance + structural_buffer
+                        if resistance is not None
                         and resistance > entry_price
                         else None
                     )
 
-                    if structural_stop is not None:
+                    if (
+                        structural_stop is not None
+                        and structural_stop - entry_price <= max_stop_distance
+                    ):
                         stop_loss = max(
                             atr_stop_loss,
-                            structural_stop + atr * 0.2
+                            structural_stop
                         )
                     else:
                         stop_loss = atr_stop_loss
 
                     structural_target = (
-                        support if support is not None
+                        support
+                        if support is not None
                         and 0 < support < entry_price
                         else None
                     )
 
+                    targets = [
+                        atr_take_profit_1,
+                        atr_take_profit_2,
+                        atr_take_profit_3
+                    ]
+
                     if structural_target is not None:
-                        take_profit_1 = max(
-                            atr_take_profit_1,
-                            structural_target
-                        )
-                        take_profit_2 = max(
-                            atr_take_profit_2,
-                            structural_target
-                        )
-                        take_profit_3 = max(
-                            atr_take_profit_3,
-                            structural_target
-                        )
-                    else:
-                        take_profit_1 = atr_take_profit_1
-                        take_profit_2 = atr_take_profit_2
-                        take_profit_3 = atr_take_profit_3
+                        targets = [
+                            max(target, structural_target)
+                            for target in targets
+                        ]
+
+                    take_profit_1 = targets[0]
+                    take_profit_2 = targets[1]
+                    take_profit_3 = targets[2]
 
                 actual_risk = abs(entry_price - stop_loss)
 
@@ -1295,7 +1306,7 @@ async def ai_market_analysis(
 
                 risk = {
                     "timeframe": "4h",
-                    "method": "ATR + SUPPORT / RESISTANCE",
+                    "method": "ATR + STRUCTURAL RISK CONTROL 2.2",
                     "entry_price": round(entry_price, 8),
                     "atr": round(atr, 8),
                     "support": round(support, 8)
@@ -1324,7 +1335,6 @@ async def ai_market_analysis(
                         actual_reward_3 / actual_risk, 2
                     ) if actual_risk > 0 else None
                 }
-                
 
         signals[current_market] = {
             "direction": direction,
