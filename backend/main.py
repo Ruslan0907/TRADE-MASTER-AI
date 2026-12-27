@@ -1484,15 +1484,15 @@ async def ai_market_analysis(
 
                     if diagnostic_structural_target is not None:
                         if test_direction == "LONG":
-                            diagnostic_targets = [
-                                min(target, diagnostic_structural_target)
-                                for target in diagnostic_targets
-                            ]
+                            diagnostic_targets[0] = min(
+                                diagnostic_targets[0],
+                                diagnostic_structural_target
+                            )
                         else:
-                            diagnostic_targets = [
-                                max(target, diagnostic_structural_target)
-                                for target in diagnostic_targets
-                            ]
+                            diagnostic_targets[0] = max(
+                                diagnostic_targets[0],
+                                diagnostic_structural_target
+                            )
 
                     diagnostic_risk = abs(
                         diagnostic_entry - diagnostic_stop
