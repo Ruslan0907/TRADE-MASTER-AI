@@ -1399,6 +1399,10 @@ async def ai_market_analysis(
 
             diagnostic_entry = diagnostic_indicators.get("price")
             diagnostic_atr = diagnostic_indicators.get("atr14")
+            diagnostic_ema = diagnostic_indicators.get("ema", {})
+
+            diagnostic_ema20 = diagnostic_ema.get("ema20")
+            diagnostic_ema50 = diagnostic_ema.get("ema50")
             diagnostic_support = diagnostic_indicators.get("support")
             diagnostic_resistance = diagnostic_indicators.get(
                 "resistance"
@@ -1415,6 +1419,56 @@ async def ai_market_analysis(
                     direction_sign = (
                         1 if test_direction == "LONG" else -1
                     )
+                    entry_quality = "UNAVAILABLE"
+                    entry_warning = []
+
+                    if (
+                        diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                        and diagnostic_atr > 0
+                    ):
+                        ema20_distance = (
+                            abs(diagnostic_entry - diagnostic_ema20)
+                            / diagnostic_atr
+                        )
+
+                        ema50_distance = (
+                            abs(diagnostic_entry - diagnostic_ema50)
+                            / diagnostic_atr
+                        )
+
+                        if test_direction == "LONG":
+                            if diagnostic_entry < diagnostic_ema50:
+                                entry_warning.append(
+                                    "Цена ниже EMA50 для LONG"
+                                )
+
+                            if diagnostic_entry > diagnostic_ema20:
+                                if ema20_distance > 1.5:
+                                    entry_warning.append(
+                                        "Цена слишком удалена выше EMA20"
+                                    )
+
+                        else:
+                            if diagnostic_entry > diagnostic_ema50:
+                                entry_warning.append(
+                                    "Цена выше EMA50 для SHORT"
+                                )
+
+                            if diagnostic_entry < diagnostic_ema20:
+                                if ema20_distance > 1.5:
+                                    entry_warning.append(
+                                        "Цена слишком удалена ниже EMA20"
+                                    )
+
+                        if entry_warning:
+                            entry_quality = "POOR"
+                        elif ema20_distance <= 0.5:
+                            entry_quality = "GOOD"
+                        elif ema20_distance <= 1.5:
+                            entry_quality = "ACCEPTABLE"
+                        else:
+                            entry_quality = "POOR"
 
                     diagnostic_stop_distance = diagnostic_atr * 1.5
                     diagnostic_max_distance = diagnostic_atr * 2.0
@@ -1604,7 +1658,8 @@ async def ai_market_analysis(
                         not minimum_rr1_passed,
                         not minimum_rr2_passed,
                         not minimum_rr3_passed,
-                        stop_quality == "POOR"
+                        stop_quality == "POOR",
+                        entry_quality == "POOR"
                     ])
 
                     structural_stop_used = (
@@ -1616,6 +1671,7 @@ async def ai_market_analysis(
                     if (
                         not diagnostic_passed
                         or stop_quality == "POOR"
+                        or entry_quality == "POOR"
                     ):
                         risk_level = "HIGH"
 
@@ -1639,6 +1695,9 @@ async def ai_market_analysis(
                         "status": diagnostic_status,
 
                         "risk_level": risk_level,
+                        
+                        "entry_quality": entry_quality,
+                        "entry_warning": entry_warning,
 
                         "entry_price": round(diagnostic_entry, 8),
                         "stop_loss": round(diagnostic_stop, 8),
