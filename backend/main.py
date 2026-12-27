@@ -620,6 +620,35 @@ async def ai_market_analysis(
 
         rs = avg_gain / avg_loss
         return round(100 - (100 / (1 + rs)), 2)
+        
+    def calculate_atr(candles, period=14):
+        if len(candles) <= period:
+            return None
+
+        true_ranges = []
+
+        for i in range(1, len(candles)):
+            high = candles[i]["high"]
+            low = candles[i]["low"]
+            previous_close = candles[i - 1]["close"]
+
+            true_range = max(
+                high - low,
+                abs(high - previous_close),
+                abs(low - previous_close)
+            )
+
+            true_ranges.append(true_range)
+
+        atr = sum(true_ranges[:period]) / period
+
+        for value in true_ranges[period:]:
+            atr = (
+                atr * (period - 1) + value
+            ) / period
+
+        return round(atr, 8)
+        
 
     def calculate_indicators(candles):
         if len(candles) < 200:
@@ -655,6 +684,7 @@ async def ai_market_analysis(
 
         current_volume = volumes[-1]
         average_volume = sum(volumes[-20:]) / 20
+        atr14 = calculate_atr(candles, 14)
 
         if ema20[-1] > ema50[-1] > ema200[-1]:
             trend = "BULLISH"
@@ -686,6 +716,7 @@ async def ai_market_analysis(
             },
             "support": support,
             "resistance": resistance,
+            "atr14": atr14,
             "candles_used": len(candles)
         }
 
