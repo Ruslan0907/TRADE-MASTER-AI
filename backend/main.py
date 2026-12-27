@@ -2094,6 +2094,72 @@ async def ai_market_analysis(
             risk_diagnostics["reason"] = "4h timeframe data unavailable"
 
         signals[current_market]["risk_diagnostics"] = risk_diagnostics
+        # SIGNAL & RISK INTEGRATION 4.0
+
+        risk_directions = risk_diagnostics.get("directions") or {}
+
+        selected_risk = (
+            risk_directions.get(direction)
+            if direction in ("LONG", "SHORT")
+            else None
+        )
+
+        risk_decision = (
+            selected_risk.get("trade_decision")
+            if selected_risk else None
+        )
+
+        entry_ready = (
+            long_entry_ready if direction == "LONG"
+            else short_entry_ready if direction == "SHORT"
+            else False
+        )
+
+        if direction not in ("LONG", "SHORT"):
+            integrated_trade_decision = "WAIT"
+            integrated_trade_reasons = [
+                "No confirmed LONG or SHORT signal"
+            ]
+
+        elif selected_risk is None:
+            integrated_trade_decision = "UNAVAILABLE"
+            integrated_trade_reasons = [
+                "Risk diagnostics unavailable for selected direction"
+            ]
+
+        elif risk_decision == "REJECTED":
+            integrated_trade_decision = "REJECTED"
+            integrated_trade_reasons = (
+                selected_risk.get("trade_decision_reasons", [])
+            )
+
+        elif risk_decision == "APPROVED" and entry_ready:
+            integrated_trade_decision = "APPROVED"
+            integrated_trade_reasons = [
+                "Signal, entry checks and risk control are aligned"
+            ]
+
+        elif risk_decision in ("APPROVED", "CAUTION"):
+            integrated_trade_decision = "CAUTION"
+            integrated_trade_reasons = (
+                selected_risk.get("trade_decision_reasons", [])
+            )
+
+        else:
+            integrated_trade_decision = "UNAVAILABLE"
+            integrated_trade_reasons = [
+                "Risk decision could not be confirmed"
+            ]
+
+        integrated_direction = (
+            direction
+            if integrated_trade_decision == "APPROVED"
+            else "WAIT"
+        )
+
+        signals[current_market]["integrated_direction"] = integrated_direction
+        signals[current_market]["integrated_trade_decision"] = integrated_trade_decision
+        signals[current_market]["integrated_trade_reasons"] = integrated_trade_reasons
         
         
 
