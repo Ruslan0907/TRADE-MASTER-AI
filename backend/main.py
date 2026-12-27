@@ -1536,14 +1536,59 @@ async def ai_market_analysis(
                         len(set(diagnostic_targets)) < 3
                     )
 
+                    diagnostic_rr1 = (
+                        diagnostic_rewards[0] / diagnostic_risk
+                        if diagnostic_risk > 0 else None
+                    )
+
                     diagnostic_rr2 = (
                         diagnostic_rewards[1] / diagnostic_risk
                         if diagnostic_risk > 0 else None
                     )
 
+                    diagnostic_rr3 = (
+                        diagnostic_rewards[2] / diagnostic_risk
+                        if diagnostic_risk > 0 else None
+                    )
+
+                    minimum_rr1_passed = (
+                        diagnostic_rr1 is not None
+                        and diagnostic_rr1 >= 0.5
+                    )
+
                     minimum_rr2_passed = (
                         diagnostic_rr2 is not None
                         and diagnostic_rr2 >= 1.0
+                    )
+
+                    minimum_rr3_passed = (
+                        diagnostic_rr3 is not None
+                        and diagnostic_rr3 >= 1.5
+                    )
+
+                    risk_atr_ratio = (
+                        diagnostic_risk / diagnostic_atr
+                        if diagnostic_atr > 0 else None
+                    )
+
+                    stop_quality = (
+                        "GOOD"
+                        if risk_atr_ratio is not None
+                        and risk_atr_ratio <= 1.5
+                        else "ACCEPTABLE"
+                        if risk_atr_ratio is not None
+                        and risk_atr_ratio <= 2.0
+                        else "POOR"
+                    )
+
+                    distance_to_structural_target_pct = (
+                        abs(
+                            diagnostic_structural_target
+                            - diagnostic_entry
+                        ) / diagnostic_entry * 100
+                        if diagnostic_structural_target is not None
+                        and diagnostic_entry > 0
+                        else None
                     )
 
                     diagnostic_passed = all([
@@ -1554,16 +1599,34 @@ async def ai_market_analysis(
                         diagnostic_risk > 0
                     ])
 
-                    diagnostic_warning = (
-                        duplicate_targets
-                        or not minimum_rr2_passed
-                    )
+                    diagnostic_warning = any([
+                        duplicate_targets,
+                        not minimum_rr1_passed,
+                        not minimum_rr2_passed,
+                        not minimum_rr3_passed,
+                        stop_quality == "POOR"
+                    ])
 
                     structural_stop_used = (
                         abs(
                             diagnostic_stop - diagnostic_atr_stop
                         ) > 0.00000001
                     )
+
+                    if (
+                        not diagnostic_passed
+                        or stop_quality == "POOR"
+                    ):
+                        risk_level = "HIGH"
+
+                    elif (
+                        diagnostic_warning
+                        or stop_quality == "ACCEPTABLE"
+                    ):
+                        risk_level = "MEDIUM"
+
+                    else:
+                        risk_level = "LOW"
 
                     if not diagnostic_passed:
                         diagnostic_status = "failed"
@@ -1575,6 +1638,8 @@ async def ai_market_analysis(
                     risk_diagnostics["directions"][test_direction] = {
                         "status": diagnostic_status,
 
+                        "risk_level": risk_level,
+
                         "entry_price": round(diagnostic_entry, 8),
                         "stop_loss": round(diagnostic_stop, 8),
                         "atr_stop_loss": round(diagnostic_atr_stop, 8),
@@ -1584,21 +1649,31 @@ async def ai_market_analysis(
 
                         "actual_risk": round(diagnostic_risk, 8),
 
+                        "risk_atr_ratio": round(
+                            risk_atr_ratio, 2
+                        ) if risk_atr_ratio is not None else None,
+
+                        "stop_quality": stop_quality,
+
                         "take_profit_1": round(diagnostic_targets[0], 8),
                         "take_profit_2": round(diagnostic_targets[1], 8),
                         "take_profit_3": round(diagnostic_targets[2], 8),
 
                         "risk_reward_1": round(
-                            diagnostic_rewards[0] / diagnostic_risk, 2
-                        ) if diagnostic_risk > 0 else None,
+                            diagnostic_rr1, 2
+                        ) if diagnostic_rr1 is not None else None,
 
                         "risk_reward_2": round(
-                            diagnostic_rewards[1] / diagnostic_risk, 2
-                        ) if diagnostic_risk > 0 else None,
+                            diagnostic_rr2, 2
+                        ) if diagnostic_rr2 is not None else None,
 
                         "risk_reward_3": round(
-                            diagnostic_rewards[2] / diagnostic_risk, 2
-                        ) if diagnostic_risk > 0 else None,
+                            diagnostic_rr3, 2
+                        ) if diagnostic_rr3 is not None else None,
+
+                        "distance_to_structural_target_pct": round(
+                            distance_to_structural_target_pct, 2
+                        ) if distance_to_structural_target_pct is not None else None,
 
                         "checks": {
                             "stop_correct_side": stop_correct_side,
@@ -1606,9 +1681,12 @@ async def ai_market_analysis(
                             "targets_ordered": targets_ordered,
                             "stop_within_2_atr": stop_within_limit,
                             "duplicate_targets_warning": duplicate_targets,
-                            "minimum_rr2_1_0": minimum_rr2_passed
+                            "minimum_rr1_0_5": minimum_rr1_passed,
+                            "minimum_rr2_1_0": minimum_rr2_passed,
+                            "minimum_rr3_1_5": minimum_rr3_passed
                         }
                     }
+
 
             else:
                 risk_diagnostics["status"] = "unavailable"
