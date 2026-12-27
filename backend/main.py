@@ -1176,9 +1176,54 @@ async def ai_market_analysis(
                     "Для SHORT не выполнено: "
                     + "; ".join(short_missing_conditions) + "."
                 )
+        # RISK ENGINE 2.0 — 4H
+
+        risk = None
+
+        risk_data = timeframe_data.get("4h")
+
+        if direction in ("LONG", "SHORT") and risk_data:
+            risk_indicators = risk_data.get("indicators", {})
+
+            entry_price = risk_indicators.get("price")
+            atr = risk_indicators.get("atr14")
+
+            if (
+                entry_price is not None
+                and atr is not None
+                and entry_price > 0
+                and atr > 0
+            ):
+                stop_distance = atr * 1.5
+
+                if direction == "LONG":
+                    stop_loss = entry_price - stop_distance
+                    take_profit_1 = entry_price + atr
+                    take_profit_2 = entry_price + atr * 2
+                    take_profit_3 = entry_price + atr * 3
+
+                else:
+                    stop_loss = entry_price + stop_distance
+                    take_profit_1 = entry_price - atr
+                    take_profit_2 = entry_price - atr * 2
+                    take_profit_3 = entry_price - atr * 3
+
+                risk = {
+                    "timeframe": "4h",
+                    "entry_price": round(entry_price, 8),
+                    "atr": round(atr, 8),
+                    "stop_loss": round(stop_loss, 8),
+                    "take_profit_1": round(take_profit_1, 8),
+                    "take_profit_2": round(take_profit_2, 8),
+                    "take_profit_3": round(take_profit_3, 8),
+                    "risk_reward_1": round(1 / 1.5, 2),
+                    "risk_reward_2": round(2 / 1.5, 2),
+                    "risk_reward_3": round(3 / 1.5, 2)
+                }
 
         signals[current_market] = {
             "direction": direction,
+            "risk": risk,
             "strength": strength,
             "signal_quality": signal_quality,
             "explanation": explanation,
