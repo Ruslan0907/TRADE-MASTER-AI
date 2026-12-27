@@ -1897,8 +1897,7 @@ async def ai_market_analysis(
                             "Trade quality or reward-risk conditions require caution"
                         )
 
-                    # RISK EXPLANATION 2.9
-                        
+                    # RISK EXPLANATION 3.0
 
                     risk_explanation = []
 
@@ -1950,9 +1949,34 @@ async def ai_market_analysis(
                             "EMA alignment does not confirm trade direction"
                         )
 
+                    if diagnostic_rr1 is not None and diagnostic_rr1 < 0.8:
+                        risk_explanation.append(
+                            "First target reward-risk ratio is too low"
+                        )
+
+                    if diagnostic_rr2 is not None and diagnostic_rr2 < 1.0:
+                        risk_explanation.append(
+                            "Second target reward-risk ratio is too low"
+                        )
+
+                    if diagnostic_rr3 is not None and diagnostic_rr3 < 1.5:
+                        risk_explanation.append(
+                            "Third target reward-risk ratio is too low"
+                        )
+
                     if final_trade_score < 65:
                         risk_explanation.append(
                             "Final trade score below approval threshold"
+                        )
+
+                    if trade_decision == "CAUTION":
+                        risk_explanation.append(
+                            "Trade requires additional confirmation"
+                        )
+
+                    if trade_decision == "REJECTED":
+                        risk_explanation.append(
+                            "Trade rejected by risk control"
                         )
 
                     if diagnostic_warning:
