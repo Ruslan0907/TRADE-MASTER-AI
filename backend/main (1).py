@@ -1,0 +1,2061 @@
+import asyncio
+import httpx
+import os
+import time
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+
+app = FastAPI(
+    title="TRADE MASTER AI",
+    version="1.3"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+OKX_URL = "https://www.okx.com/api/v5/market/candles"
+OKX_TICKERS_URL = "https://www.okx.com/api/v5/market/tickers"
+COINGECKO_URL = "https://api.coingecko.com/api/v3/coins/markets"
+
+COINGECKO_API_KEY = os.getenv("COINGECKO_API_KEY", "").strip()
+
+TIMEFRAMES = {
+    "1m": "1m",
+    "3m": "3m",
+    "5m": "5m",
+    "15m": "15m",
+    "30m": "30m",
+    "1h": "1H",
+    "2h": "2H",
+    "4h": "4H",
+    "6h": "6H",
+    "12h": "12H",
+    "1d": "1D",
+    "3d": "3D",
+    "1w": "1W",
+}
+
+STABLECOINS = {
+    "USDT", "USDC", "BUSD", "DAI", "TUSD", "RLUSD",
+    "FDUSD", "USDE", "USDS", "USDD", "PYUSD",
+    "USDP", "UST", "USTC", "EURC", "EURT",
+    "USD1", "GUSD", "FRAX", "USDG", "USDX",
+    "USDK", "USDS", "SUSD", "LUSD", "CRVUSD",
+    "USDX", "USDB", "USDA", "EURS", "AGEUR"
+}
+
+COINGECKO_CACHE = {}
+COINGECKO_CACHE_TIME = {}
+COINGECKO_CACHE_TTL = 60
+COINGECKO_LOCK = asyncio.Lock()
+
+
+# ==========================================
+# BASIC API
+# ==========================================
+
+@app.get("/")
+async def home():
+    return {
+        "name": "TRADE MASTER AI",
+        "status": "online",
+        "version": "1.3",
+        "exchange": "OKX",
+        "scanner": "active"
+    }
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "healthy",
+        "exchange": "OKX"
+    }
+
+
+@app.get("/exchanges")
+async def exchanges():
+    return {
+        "active": "okx",
+        "exchanges": [
+            {
+                "id": "okx",
+                "name": "OKX",
+                "status": "active"
+            }
+        ]
+    }
+
+
+@app.get("/settings")
+async def settings():
+    return {
+        "exchange": "okx",
+        "default_symbol": "BTC/USDT",
+        "default_timeframe": "15m",
+        "default_limit": 200,
+        "timeframes": list(TIMEFRAMES.keys()),
+        "scanner": {
+            "enabled": True,
+            "markets": ["spot", "swap"],
+            "quote_currency": "USDT",
+            "minimum_volume_usdt": 1000000
+        }
+    }
+
+
+# ==========================================
+# COINGECKO
+# ==========================================
+
+async def get_coingecko_coins(limit=100):
+    if not COINGECKO_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="CoinGecko API key is not configured in Render"
+        )
+
+    now = time.monotonic()
+    cache_key = int(limit)
+
+    async with COINGECKO_LOCK:
+        cached = COINGECKO_CACHE.get(cache_key)
+        cached_time = COINGECKO_CACHE_TIME.get(cache_key, 0)
+
+        if cached is not None and now - cached_time < COINGECKO_CACHE_TTL:
+            return cached
+
+        headers = {
+            "accept": "application/json",
+            "x-cg-demo-api-key": COINGECKO_API_KEY
+        }
+
+        params = {
+            "vs_currency": "usd",
+            "order": "market_cap_desc",
+            "per_page": limit,
+            "page": 1,
+            "sparkline": "false"
+        }
+
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.get(
+                COINGECKO_URL,
+                params=params,
+                headers=headers
+            )
+            response.raise_for_status()
+            coins = response.json()
+
+        if not isinstance(coins, list):
+            raise ValueError("Invalid CoinGecko response")
+
+        COINGECKO_CACHE[cache_key] = coins
+        COINGECKO_CACHE_TIME[cache_key] = time.monotonic()
+        return coins
+
+
+@app.get("/markets/universe")
+async def markets_universe(
+    limit: int = Query(default=100, ge=1, le=250)
+):
+    try:
+        coins = await get_coingecko_coins(limit)
+        return {
+            "source": "CoinGecko",
+            "ranking": "market capitalization",
+            "count": len(coins),
+            "coins": coins
+        }
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"CoinGecko HTTP error: {e.response.status_code}"
+        )
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"CoinGecko connection error: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"CoinGecko error: {str(e)}"
+        )
+
+
+# ==========================================
+# OKX CANDLES
+# ==========================================
+
+async def okx_fallback(
+    limit=100,
+    symbol="BTC-USDT",
+    timeframe="1m"
+):
+    if timeframe not in TIMEFRAMES:
+        raise ValueError(f"Unsupported timeframe: {timeframe}")
+
+    symbol = symbol.replace("/", "-").upper()
+
+    params = {
+        "instId": symbol,
+        "bar": TIMEFRAMES[timeframe],
+        "limit": str(limit)
+    }
+
+    async with httpx.AsyncClient(timeout=20) as client:
+        response = await client.get(OKX_URL, params=params)
+        response.raise_for_status()
+        payload = response.json()
+
+    if payload.get("code") != "0":
+        raise ValueError(payload.get("msg", "OKX candle request failed"))
+
+    rows = payload.get("data", [])
+    candles = []
+
+    for row in reversed(rows):
+        if len(row) < 9 or row[8] != "1":
+            continue
+
+        candles.append({
+            "timestamp": int(row[0]),
+            "open": float(row[1]),
+            "high": float(row[2]),
+            "low": float(row[3]),
+            "close": float(row[4]),
+            "volume": float(row[5])
+        })
+
+    return candles
+
+
+
+@app.get("/market/ohlcv")
+async def market_ohlcv(
+    symbol: str = Query(default="BTC/USDT"),
+    timeframe: str = Query(default="15m"),
+    limit: int = Query(default=200, ge=1, le=300)
+):
+    try:
+        candles = await okx_fallback(
+            limit=limit,
+            symbol=symbol,
+            timeframe=timeframe
+        )
+        return {
+            "exchange": "OKX",
+            "symbol": symbol.replace("/", "-").upper(),
+            "timeframe": timeframe,
+            "count": len(candles),
+            "candles": candles
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"OKX HTTP error: {e.response.status_code}"
+        )
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"OKX connection error: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"OKX error: {str(e)}")
+
+
+@app.get("/test-candles")
+async def test_candles():
+    try:
+        candles = await okx_fallback(
+            limit=5,
+            symbol="BTC-USDT",
+            timeframe="1m"
+        )
+        return {
+            "status": "success",
+            "exchange": "OKX",
+            "symbol": "BTC-USDT",
+            "timeframe": "1m",
+            "count": len(candles),
+            "candles": candles
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+# ==========================================
+# OKX TICKERS / SCANNER HELPERS
+# ==========================================
+
+async def get_okx_tickers(inst_type):
+    params = {"instType": inst_type}
+
+    async with httpx.AsyncClient(timeout=25) as client:
+        response = await client.get(OKX_TICKERS_URL, params=params)
+        response.raise_for_status()
+        payload = response.json()
+
+    if payload.get("code") != "0":
+        raise ValueError(
+            f"OKX {inst_type} ticker error: {payload.get('msg', 'unknown error')}"
+        )
+
+    data = payload.get("data", [])
+    if not isinstance(data, list):
+        raise ValueError(f"Invalid OKX {inst_type} ticker response")
+
+    return data
+
+
+def safe_float(value, default=0.0):
+    try:
+        number = float(value)
+        if number != number or number in (float("inf"), float("-inf")):
+            return default
+        return number
+    except (TypeError, ValueError):
+        return default
+
+
+def build_coin_map(coins):
+    """
+    Build a unique CoinGecko symbol map.
+    If the same symbol belongs to different CoinGecko IDs in TOP N,
+    mark it ambiguous and do not match it to OKX.
+    """
+    grouped = {}
+
+    for coin in coins:
+        symbol = str(coin.get("symbol", "")).upper().strip()
+        coin_id = str(coin.get("id", "")).strip()
+
+        if not symbol or not coin_id:
+            continue
+        if symbol in STABLECOINS:
+            continue
+
+        grouped.setdefault(symbol, {})
+        grouped[symbol][coin_id] = coin
+
+    unique = {}
+    ambiguous = []
+
+    for symbol, ids in grouped.items():
+        if len(ids) == 1:
+            unique[symbol] = next(iter(ids.values()))
+        else:
+            ambiguous.append(symbol)
+
+    return unique, sorted(ambiguous)
+
+
+def parse_okx_ticker(ticker, market, coin_map, min_volume_usdt):
+    inst_id = str(ticker.get("instId", "")).upper()
+    last = safe_float(ticker.get("last"))
+    open_24h = safe_float(ticker.get("open24h"))
+    vol_ccy_24h = safe_float(ticker.get("volCcy24h"))
+
+    if market == "spot":
+        suffix = "-USDT"
+        if not inst_id.endswith(suffix):
+            return None
+        base_symbol = inst_id[:-len(suffix)]
+        volume_usdt = vol_ccy_24h
+    else:
+        suffix = "-USDT-SWAP"
+        if not inst_id.endswith(suffix):
+            return None
+        base_symbol = inst_id[:-len(suffix)]
+        volume_usdt = vol_ccy_24h * last
+
+    if not base_symbol or base_symbol in STABLECOINS:
+        return None
+
+    coin = coin_map.get(base_symbol)
+    if coin is None:
+        return None
+
+    if last <= 0 or vol_ccy_24h <= 0 or volume_usdt < min_volume_usdt:
+        return None
+
+    change = 0.0
+    if open_24h > 0:
+        change = ((last - open_24h) / open_24h) * 100
+
+    return {
+        "name": coin.get("name", base_symbol),
+        "coingecko_id": coin.get("id"),
+        "rank": coin.get("market_cap_rank"),
+        "symbol": base_symbol,
+        "instId": inst_id,
+        "market": market,
+        "quote": "USDT",
+        "price": last,
+        "change_24h_percent": round(change, 4),
+        "volume_24h_usdt": round(volume_usdt, 2)
+    }
+
+
+# ==========================================
+# TOP 100 SCANNER
+# ==========================================
+
+@app.get("/scanner/top100")
+async def scanner_top100(
+    limit: int = Query(default=100, ge=1, le=250),
+    min_volume_usdt: float = Query(default=1000000, ge=0),
+    market: str = Query(default="both", pattern="^(both|spot|swap)$")
+):
+    try:
+        coins = await get_coingecko_coins(limit)
+        coin_map, ambiguous_symbols = build_coin_map(coins)
+
+        requested = []
+        if market in ("both", "spot"):
+            requested.append(("spot", "SPOT"))
+        if market in ("both", "swap"):
+            requested.append(("swap", "SWAP"))
+
+        ticker_results = await asyncio.gather(
+            *(get_okx_tickers(inst_type) for _, inst_type in requested),
+            return_exceptions=True
+        )
+
+        results = {
+            "spot": {"count": 0, "coins": []},
+            "swap": {"count": 0, "coins": []}
+        }
+
+        errors = {}
+
+        for (market_name, inst_type), ticker_data in zip(requested, ticker_results):
+            if isinstance(ticker_data, Exception):
+                errors[market_name] = str(ticker_data)
+                continue
+
+            found = []
+            for ticker in ticker_data:
+                item = parse_okx_ticker(
+                    ticker=ticker,
+                    market=market_name,
+                    coin_map=coin_map,
+                    min_volume_usdt=min_volume_usdt
+                )
+                if item is not None:
+                    found.append(item)
+
+            found.sort(
+                key=lambda item: item["volume_24h_usdt"],
+                reverse=True
+            )
+
+            results[market_name] = {
+                "count": len(found),
+                "coins": found
+            }
+
+        if errors and len(errors) == len(requested):
+            raise HTTPException(
+                status_code=502,
+                detail={"message": "Unable to load OKX markets", "errors": errors}
+            )
+
+        return {
+            "status": "success",
+            "scanner": "TRADE MASTER AI",
+            "version": "1.3",
+            "source": {
+                "ranking": "CoinGecko",
+                "markets": "OKX"
+            },
+            "top_coins_checked": len(coins),
+            "mapping": {
+                "method": "unique CoinGecko symbol",
+                "unique_symbols": len(coin_map),
+                "ambiguous_symbols_skipped": len(ambiguous_symbols),
+                "ambiguous_symbols": ambiguous_symbols
+            },
+            "minimum_volume_usdt": min_volume_usdt,
+            "market_filter": market,
+            "quote_currency": "USDT",
+            "results": results,
+            "total_markets_found": (
+                results["spot"]["count"] + results["swap"]["count"]
+            ),
+            "errors": errors
+        }
+
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"External API HTTP error: {e.response.status_code}"
+        )
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"External API connection error: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Scanner error: {str(e)}"
+        )
+
+
+@app.get("/scanner/health")
+async def scanner_health():
+    return {
+        "status": "ready",
+        "scanner": "TRADE MASTER AI",
+        "version": "1.3",
+        "ranking_source": "CoinGecko",
+        "market_source": "OKX",
+        "markets": ["SPOT", "SWAP"],
+        "quote_currency": "USDT",
+        "minimum_volume_usdt": 1000000,
+        "stablecoins_excluded": True,
+        "coingecko_api_key_configured": bool(COINGECKO_API_KEY)
+    }
+
+# ==============================
+# AI MARKET ANALYSIS
+# ==============================
+
+ANALYSIS_TIMEFRAMES = {
+    "1m": "1m",
+    "3m": "3m",
+    "5m": "5m",
+    "15m": "15m",
+    "30m": "30m",
+    "1h": "1H",
+    "2h": "2H",
+    "4h": "4H",
+    "6h": "6H",
+    "12h": "12H",
+    "1d": "1D",
+    "3d": "3D",
+    "1w": "1W",
+}
+
+
+@app.get("/analysis")
+async def ai_market_analysis(
+    symbol: str = Query(..., description="Coin symbol, for example BTC"),
+    market: str = Query("both", description="spot, swap or both"),
+):
+    symbol = symbol.upper().strip()
+    market = market.lower().strip()
+
+    if market not in ("spot", "swap", "both"):
+        raise HTTPException(
+            status_code=400,
+            detail="Market must be spot, swap or both"
+        )
+
+    if not symbol.isalnum():
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid symbol"
+        )
+
+    def calculate_ema(values, period):
+        if len(values) < period:
+            return []
+
+        result = [None] * (period - 1)
+        result.append(sum(values[:period]) / period)
+
+        multiplier = 2 / (period + 1)
+
+        for value in values[period:]:
+            result.append(
+                value * multiplier
+                + result[-1] * (1 - multiplier)
+            )
+
+        return result
+
+    def calculate_rsi(values, period=14):
+        if len(values) <= period:
+            return None
+
+        gains = []
+        losses = []
+
+        for i in range(1, len(values)):
+            change = values[i] - values[i - 1]
+            gains.append(max(change, 0))
+            losses.append(max(-change, 0))
+
+        avg_gain = sum(gains[:period]) / period
+        avg_loss = sum(losses[:period]) / period
+
+        for i in range(period, len(gains)):
+            avg_gain = (
+                avg_gain * (period - 1) + gains[i]
+            ) / period
+
+            avg_loss = (
+                avg_loss * (period - 1) + losses[i]
+            ) / period
+
+        if avg_loss == 0:
+            return 100.0
+
+        rs = avg_gain / avg_loss
+        return round(100 - (100 / (1 + rs)), 2)
+        
+    def calculate_atr(candles, period=14):
+        if len(candles) <= period:
+            return None
+
+        true_ranges = []
+
+        for i in range(1, len(candles)):
+            high = candles[i]["high"]
+            low = candles[i]["low"]
+            previous_close = candles[i - 1]["close"]
+
+            true_range = max(
+                high - low,
+                abs(high - previous_close),
+                abs(low - previous_close)
+            )
+
+            true_ranges.append(true_range)
+
+        atr = sum(true_ranges[:period]) / period
+
+        for value in true_ranges[period:]:
+            atr = (
+                atr * (period - 1) + value
+            ) / period
+
+        return round(atr, 8)
+        
+
+    def calculate_indicators(candles):
+        if len(candles) < 200:
+            raise ValueError(
+                f"Not enough closed candles: {len(candles)}"
+            )
+
+        closes = [c["close"] for c in candles]
+        volumes = [c["volume"] for c in candles]
+
+        ema20 = calculate_ema(closes, 20)
+        ema50 = calculate_ema(closes, 50)
+        ema200 = calculate_ema(closes, 200)
+
+        ema12 = calculate_ema(closes, 12)
+        ema26 = calculate_ema(closes, 26)
+
+        macd_values = [
+            ema12[i] - ema26[i]
+            for i in range(len(closes))
+            if ema12[i] is not None and ema26[i] is not None
+        ]
+
+        signal_values = calculate_ema(macd_values, 9)
+
+        macd = macd_values[-1]
+        signal = signal_values[-1]
+
+        recent_candles = candles[-50:]
+
+        support = min(c["low"] for c in recent_candles)
+        resistance = max(c["high"] for c in recent_candles)
+
+        current_volume = volumes[-1]
+        average_volume = sum(volumes[-20:]) / 20
+        atr14 = calculate_atr(candles, 14)
+
+        if ema20[-1] > ema50[-1] > ema200[-1]:
+            trend = "BULLISH"
+        elif ema20[-1] < ema50[-1] < ema200[-1]:
+            trend = "BEARISH"
+        else:
+            trend = "NEUTRAL"
+
+        return {
+            "price": closes[-1],
+            "trend": trend,
+            "ema": {
+                "ema20": round(ema20[-1], 8),
+                "ema50": round(ema50[-1], 8),
+                "ema200": round(ema200[-1], 8)
+            },
+            "rsi14": calculate_rsi(closes),
+            "macd": {
+                "macd": round(macd, 8),
+                "signal": round(signal, 8),
+                "histogram": round(macd - signal, 8)
+            },
+            "volume": {
+                "current": current_volume,
+                "average20": round(average_volume, 8),
+                "ratio": round(
+                    current_volume / average_volume, 2
+                ) if average_volume > 0 else None
+            },
+            "support": support,
+            "resistance": resistance,
+            "atr14": atr14,
+            "candles_used": len(candles)
+        }
+
+    markets_to_check = (
+        ["spot", "swap"] if market == "both" else [market]
+    )
+
+    results = {}
+    errors = {}
+
+    semaphore = asyncio.Semaphore(4)
+
+    async def analyze_one(current_market, timeframe):
+        if current_market == "spot":
+            inst_id = f"{symbol}-USDT"
+        else:
+            inst_id = f"{symbol}-USDT-SWAP"
+
+        try:
+            async with semaphore:
+                candles = await okx_fallback(
+                    limit=300,
+                    symbol=inst_id,
+                    timeframe=timeframe
+                )
+
+            indicators = calculate_indicators(candles)
+
+            return current_market, timeframe, {
+                "instId": inst_id,
+                "timeframe": timeframe,
+                "indicators": indicators
+            }, None
+
+        except Exception as exc:
+            return current_market, timeframe, None, str(exc)
+
+    tasks = [
+        analyze_one(current_market, timeframe)
+        for current_market in markets_to_check
+        for timeframe in ANALYSIS_TIMEFRAMES
+    ]
+
+    completed = await asyncio.gather(*tasks)
+
+    for current_market, timeframe, data, error in completed:
+        if current_market not in results:
+            results[current_market] = {}
+
+        if current_market not in errors:
+            errors[current_market] = {}
+
+        if data is not None:
+            results[current_market][timeframe] = data
+        else:
+            errors[current_market][timeframe] = error
+
+    errors = {
+        key: value
+        for key, value in errors.items()
+        if value
+    }
+
+        
+    signals = {}
+
+
+    
+    for current_market, timeframe_data in results.items():
+        bullish = 0
+        bearish = 0
+        total = 0
+        details = []
+
+        short_bullish = 0
+        short_bearish = 0
+        long_bullish = 0
+        long_bearish = 0
+
+        short_trend_bullish = 0
+        short_trend_bearish = 0
+        long_trend_bullish = 0
+        long_trend_bearish = 0
+
+        short_count = 0
+        long_count = 0
+        volume_confirmations = 0
+
+        short_neutral = 0
+        long_neutral = 0
+
+        short_rsi_bullish = 0
+        short_rsi_bearish = 0
+        long_rsi_bullish = 0
+        long_rsi_bearish = 0
+
+        short_macd_bullish = 0
+        short_macd_bearish = 0
+        long_macd_bullish = 0
+        long_macd_bearish = 0
+
+        long_timeframes = []
+        short_timeframes = []
+        neutral_timeframes = []
+
+        for timeframe, data in timeframe_data.items():
+            indicators = data["indicators"]
+
+            trend = indicators["trend"]
+            rsi = indicators["rsi14"]
+            macd_hist = indicators["macd"]["histogram"]
+            volume_ratio = indicators["volume"]["ratio"]
+
+            score = 0
+
+            is_short = timeframe in (
+                "1m", "3m", "5m", "15m", "30m", "1h"
+            )
+
+            if is_short:
+                short_count += 1
+            else:
+                long_count += 1
+
+            if trend == "BULLISH":
+                score += 2
+                bullish += 2
+
+                if is_short:
+                    short_bullish += 2
+                    short_trend_bullish += 2
+                else:
+                    long_bullish += 2
+                    long_trend_bullish += 2
+
+            elif trend == "BEARISH":
+                score -= 2
+                bearish += 2
+
+                if is_short:
+                    short_bearish += 2
+                    short_trend_bearish += 2
+                else:
+                    long_bearish += 2
+                    long_trend_bearish += 2
+
+            else:
+                if is_short:
+                    short_neutral += 1
+                else:
+                    long_neutral += 1
+
+            if rsi is not None:
+                if rsi > 55:
+                    score += 1
+                    bullish += 1
+
+                    if is_short:
+                        short_bullish += 1
+                        short_rsi_bullish += 1
+                    else:
+                        long_bullish += 1
+                        long_rsi_bullish += 1
+
+                elif rsi < 45:
+                    score -= 1
+                    bearish += 1
+
+                    if is_short:
+                        short_bearish += 1
+                        short_rsi_bearish += 1
+                    else:
+                        long_bearish += 1
+                        long_rsi_bearish += 1
+
+            if macd_hist > 0:
+                score += 1
+                bullish += 1
+
+                if is_short:
+                    short_bullish += 1
+                    short_macd_bullish += 1
+                else:
+                    long_bullish += 1
+                    long_macd_bullish += 1
+
+            elif macd_hist < 0:
+                score -= 1
+                bearish += 1
+
+                if is_short:
+                    short_bearish += 1
+                    short_macd_bearish += 1
+                else:
+                    long_bearish += 1
+                    long_macd_bearish += 1
+
+            if volume_ratio is not None and volume_ratio >= 1.2:
+                volume_confirmations += 1
+
+            total += 4
+
+            details.append({
+                "timeframe": timeframe,
+                "score": score
+            })
+            if score > 0:
+                long_timeframes.append(timeframe)
+            elif score < 0:
+                short_timeframes.append(timeframe)
+            else:
+                neutral_timeframes.append(timeframe)
+
+        
+        short_momentum_bullish = (
+            short_rsi_bullish + short_macd_bullish
+        )
+
+        short_momentum_bearish = (
+            short_rsi_bearish + short_macd_bearish
+        )
+
+        long_momentum_bullish = (
+            long_rsi_bullish + long_macd_bullish
+        )
+
+        long_momentum_bearish = (
+            long_rsi_bearish + long_macd_bearish
+        )
+
+        momentum_bullish = (
+            short_momentum_bullish + long_momentum_bullish
+        )
+
+        momentum_bearish = (
+            short_momentum_bearish + long_momentum_bearish
+        )
+
+        trend_conflict = (
+            (
+                short_trend_bullish > short_trend_bearish
+                and long_trend_bearish > long_trend_bullish
+            )
+            or
+            (
+                short_trend_bearish > short_trend_bullish
+                and long_trend_bullish > long_trend_bearish
+            )
+        )
+
+        momentum_conflict = (
+            (
+                short_momentum_bullish > short_momentum_bearish
+                and long_momentum_bearish > long_momentum_bullish
+            )
+            or
+            (
+                short_momentum_bearish > short_momentum_bullish
+                and long_momentum_bullish > long_momentum_bearish
+            )
+        )
+
+        strength = round(
+            max(bullish, bearish) / total * 100
+        ) if total else 0
+
+        # SIGNAL QUALITY ENGINE 2.0
+
+        trend_total = (
+            short_trend_bullish
+            + short_trend_bearish
+            + long_trend_bullish
+            + long_trend_bearish
+        )
+
+        momentum_total = (
+            momentum_bullish + momentum_bearish
+        )
+
+        trend_quality = (
+            max(
+                short_trend_bullish + long_trend_bullish,
+                short_trend_bearish + long_trend_bearish
+            ) / trend_total * 100
+        ) if trend_total else 0
+
+        momentum_quality = (
+            max(momentum_bullish, momentum_bearish)
+            / momentum_total * 100
+        ) if momentum_total else 0
+
+        volume_quality = (
+            volume_confirmations
+            / len(timeframe_data) * 100
+        ) if timeframe_data else 0
+
+        signal_quality = round(
+            trend_quality * 0.40
+            + momentum_quality * 0.35
+            + volume_quality * 0.25
+        )
+
+        if trend_conflict:
+            signal_quality -= 10
+
+        if momentum_conflict:
+            signal_quality -= 10
+
+        signal_quality = max(
+            0, min(100, signal_quality)
+        )
+
+        direction = "WAIT"
+
+        if (
+            short_bullish > short_bearish
+            and long_bullish > long_bearish
+            and strength >= 65
+        ):
+            direction = "LONG"
+
+        elif (
+            short_bearish > short_bullish
+            and long_bearish > long_bullish
+            and strength >= 65
+        ):
+            direction = "SHORT"
+
+        # SIGNAL EXPLANATION ENGINE 2.0
+
+
+        explanation = []
+
+        if long_timeframes:
+            explanation.append(
+                "LONG поддерживают таймфреймы: "
+                + ", ".join(long_timeframes) + "."
+            )
+
+        if short_timeframes:
+            explanation.append(
+                "SHORT поддерживают таймфреймы: "
+                + ", ".join(short_timeframes) + "."
+            )
+
+        if neutral_timeframes:
+            explanation.append(
+                "Нейтральные таймфреймы: "
+                + ", ".join(neutral_timeframes) + "."
+            )
+
+        if trend_conflict:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды противоречат друг другу."
+            )
+        elif short_trend_bullish > short_trend_bearish and long_trend_bullish > long_trend_bearish:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают рост."
+            )
+        elif short_trend_bearish > short_trend_bullish and long_trend_bearish > long_trend_bullish:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают снижение."
+            )
+
+        if momentum_conflict:
+            explanation.append(
+                "Импульс на разных таймфреймах направлен в разные стороны."
+            )
+        elif momentum_bullish > momentum_bearish:
+            explanation.append(
+                "Общий импульс преимущественно бычий."
+            )
+        elif momentum_bearish > momentum_bullish:
+            explanation.append(
+                "Общий импульс преимущественно медвежий."
+            )
+
+        if volume_quality < 35:
+            explanation.append(
+                "Подтверждение объёмом слабое."
+            )
+        elif volume_quality >= 60:
+            explanation.append(
+                "Объём подтверждает движение рынка."
+            )
+        else:
+            explanation.append(
+                "Подтверждение объёмом умеренное."
+            )
+
+        
+        # ENTRY CONDITIONS ENGINE 2.0
+
+        long_entry_checks = [
+            {
+                "condition": "Преобладание LONG на коротких таймфреймах",
+                "passed": short_bullish > short_bearish
+            },
+            {
+                "condition": "Преобладание LONG на длинных таймфреймах",
+                "passed": long_bullish > long_bearish
+            },
+            {
+                "condition": "Сила сигнала не ниже 65",
+                "passed": strength >= 65
+            }
+        ]
+
+        short_entry_checks = [
+            {
+                "condition": "Преобладание SHORT на коротких таймфреймах",
+                "passed": short_bearish > short_bullish
+            },
+            {
+                "condition": "Преобладание SHORT на длинных таймфреймах",
+                "passed": long_bearish > long_bullish
+            },
+            {
+                "condition": "Сила сигнала не ниже 65",
+                "passed": strength >= 65
+            }
+        ]
+
+        long_missing_conditions = [
+            item["condition"]
+            for item in long_entry_checks
+            if not item["passed"]
+        ]
+
+        short_missing_conditions = [
+            item["condition"]
+            for item in short_entry_checks
+            if not item["passed"]
+        ]
+
+        long_entry_ready = all(
+            item["passed"] for item in long_entry_checks
+        )
+
+        short_entry_ready = all(
+            item["passed"] for item in short_entry_checks
+        )
+
+        if direction == "WAIT":
+            explanation.append(
+                "Сигнал не подтверждён: условия входа недостаточно согласованы."
+            )
+
+            if long_missing_conditions:
+                explanation.append(
+                    "Для LONG не выполнено: "
+                    + "; ".join(long_missing_conditions) + "."
+                )
+
+            if short_missing_conditions:
+                explanation.append(
+                    "Для SHORT не выполнено: "
+                    + "; ".join(short_missing_conditions) + "."
+                )
+        
+        
+        # RISK ENGINE 2.2 — ATR + STRUCTURAL RISK CONTROL
+
+        risk = None
+
+        risk_data = timeframe_data.get("4h")
+
+        if direction in ("LONG", "SHORT") and risk_data:
+            risk_indicators = risk_data.get("indicators", {})
+
+            entry_price = risk_indicators.get("price")
+            atr = risk_indicators.get("atr14")
+            support = risk_indicators.get("support")
+            resistance = risk_indicators.get("resistance")
+
+            if (
+                entry_price is not None
+                and atr is not None
+                and entry_price > 0
+                and atr > 0
+            ):
+                stop_distance = atr * 1.5
+                max_stop_distance = atr * 2.0
+                structural_buffer = atr * 0.2
+
+                if direction == "LONG":
+                    atr_stop_loss = entry_price - stop_distance
+
+                    atr_take_profit_1 = entry_price + atr
+                    atr_take_profit_2 = entry_price + atr * 2
+                    atr_take_profit_3 = entry_price + atr * 3
+
+                    structural_stop = (
+                        support - structural_buffer
+                        if support is not None
+                        and 0 < support < entry_price
+                        else None
+                    )
+
+                    if (
+                        structural_stop is not None
+                        and entry_price - structural_stop <= max_stop_distance
+                    ):
+                        stop_loss = min(
+                            atr_stop_loss,
+                            structural_stop
+                        )
+                    else:
+                        stop_loss = atr_stop_loss
+
+                    structural_target = (
+                        resistance
+                        if resistance is not None
+                        and resistance > entry_price
+                        else None
+                    )
+
+                    targets = [
+                        atr_take_profit_1,
+                        atr_take_profit_2,
+                        atr_take_profit_3
+                    ]
+
+                    if structural_target is not None:
+                        targets = [
+                            min(target, structural_target)
+                            for target in targets
+                        ]
+
+                    take_profit_1 = targets[0]
+                    take_profit_2 = targets[1]
+                    take_profit_3 = targets[2]
+
+                else:
+                    atr_stop_loss = entry_price + stop_distance
+
+                    atr_take_profit_1 = entry_price - atr
+                    atr_take_profit_2 = entry_price - atr * 2
+                    atr_take_profit_3 = entry_price - atr * 3
+
+                    structural_stop = (
+                        resistance + structural_buffer
+                        if resistance is not None
+                        and resistance > entry_price
+                        else None
+                    )
+
+                    if (
+                        structural_stop is not None
+                        and structural_stop - entry_price <= max_stop_distance
+                    ):
+                        stop_loss = max(
+                            atr_stop_loss,
+                            structural_stop
+                        )
+                    else:
+                        stop_loss = atr_stop_loss
+
+                    structural_target = (
+                        support
+                        if support is not None
+                        and 0 < support < entry_price
+                        else None
+                    )
+
+                    targets = [
+                        atr_take_profit_1,
+                        atr_take_profit_2,
+                        atr_take_profit_3
+                    ]
+
+                    if structural_target is not None:
+                        targets = [
+                            max(target, structural_target)
+                            for target in targets
+                        ]
+
+                    take_profit_1 = targets[0]
+                    take_profit_2 = targets[1]
+                    take_profit_3 = targets[2]
+
+                actual_risk = abs(entry_price - stop_loss)
+
+                actual_reward_1 = abs(take_profit_1 - entry_price)
+                actual_reward_2 = abs(take_profit_2 - entry_price)
+                actual_reward_3 = abs(take_profit_3 - entry_price)
+
+                risk = {
+                    "timeframe": "4h",
+                    "method": "ATR + STRUCTURAL RISK CONTROL 2.2",
+                    "entry_price": round(entry_price, 8),
+                    "atr": round(atr, 8),
+                    "support": round(support, 8)
+                    if support is not None else None,
+                    "resistance": round(resistance, 8)
+                    if resistance is not None else None,
+
+                    "stop_loss": round(stop_loss, 8),
+                    "take_profit_1": round(take_profit_1, 8),
+                    "take_profit_2": round(take_profit_2, 8),
+                    "take_profit_3": round(take_profit_3, 8),
+
+                    "atr_stop_loss": round(atr_stop_loss, 8),
+                    "atr_take_profit_1": round(atr_take_profit_1, 8),
+                    "atr_take_profit_2": round(atr_take_profit_2, 8),
+                    "atr_take_profit_3": round(atr_take_profit_3, 8),
+
+                    "actual_risk": round(actual_risk, 8),
+                    "risk_reward_1": round(
+                        actual_reward_1 / actual_risk, 2
+                    ) if actual_risk > 0 else None,
+                    "risk_reward_2": round(
+                        actual_reward_2 / actual_risk, 2
+                    ) if actual_risk > 0 else None,
+                    "risk_reward_3": round(
+                        actual_reward_3 / actual_risk, 2
+                    ) if actual_risk > 0 else None
+                }
+
+        signals[current_market] = {
+            "direction": direction,
+            "risk": risk,
+            "strength": strength,
+            "signal_quality": signal_quality,
+            "explanation": explanation,
+
+            "entry_status": direction,
+            "long_entry_ready": long_entry_ready,
+            "short_entry_ready": short_entry_ready,
+            "long_entry_checks": long_entry_checks,
+            "short_entry_checks": short_entry_checks,
+            "long_missing_conditions": long_missing_conditions,
+            "short_missing_conditions": short_missing_conditions,
+
+            "long_timeframes": long_timeframes,
+            "short_timeframes": short_timeframes,
+            "neutral_timeframes": neutral_timeframes,
+            "trend_quality": round(trend_quality),
+            "momentum_quality": round(momentum_quality),
+            "volume_quality": round(volume_quality),
+            "bullish_points": bullish,
+            "bearish_points": bearish,
+            "short_bullish": short_bullish,
+            "short_bearish": short_bearish,
+            "long_bullish": long_bullish,
+            "long_bearish": long_bearish,
+            "short_trend_bullish": short_trend_bullish,
+            "short_trend_bearish": short_trend_bearish,
+            "long_trend_bullish": long_trend_bullish,
+            "long_trend_bearish": long_trend_bearish,
+            "volume_confirmations": volume_confirmations,
+            "short_momentum_bullish": short_momentum_bullish,
+            "short_momentum_bearish": short_momentum_bearish,
+            "long_momentum_bullish": long_momentum_bullish,
+            "long_momentum_bearish": long_momentum_bearish,
+            "momentum_bullish": momentum_bullish,
+            "momentum_bearish": momentum_bearish,
+            "short_neutral": short_neutral,
+            "long_neutral": long_neutral,
+            "trend_conflict": trend_conflict,
+            "momentum_conflict": momentum_conflict,
+            "timeframes_analyzed": len(timeframe_data),
+            "details": details
+        }
+        
+        # RISK DIAGNOSTICS 2.2 — LONG / SHORT TEST
+
+        risk_diagnostics = {
+            "timeframe": "4h",
+            "method": "ATR + STRUCTURAL RISK CONTROL 2.8",
+            "directions": {}
+        }
+
+        diagnostic_data = timeframe_data.get("4h")
+
+        if diagnostic_data:
+            diagnostic_indicators = diagnostic_data.get(
+                "indicators", {}
+            )
+
+            diagnostic_entry = diagnostic_indicators.get("price")
+            diagnostic_atr = diagnostic_indicators.get("atr14")
+            diagnostic_ema = diagnostic_indicators.get("ema", {})
+
+            diagnostic_ema20 = diagnostic_ema.get("ema20")
+            diagnostic_ema50 = diagnostic_ema.get("ema50")
+            diagnostic_support = diagnostic_indicators.get("support")
+            diagnostic_resistance = diagnostic_indicators.get(
+                "resistance"
+            )
+
+            if (
+                diagnostic_entry is not None
+                and diagnostic_atr is not None
+                and diagnostic_entry > 0
+                and diagnostic_atr > 0
+            ):
+                for test_direction in ("LONG", "SHORT"):
+
+                    direction_sign = (
+                        1 if test_direction == "LONG" else -1
+                    )
+                    ema_alignment = "UNAVAILABLE"
+
+                    if (
+                        diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                        and diagnostic_indicators.get("ema", {}).get("ema200") is not None
+                    ):
+                        diagnostic_ema200 = diagnostic_indicators.get(
+                            "ema", {}
+                        ).get("ema200")
+
+                        if test_direction == "LONG":
+                            if (
+                                diagnostic_ema20 > diagnostic_ema50
+                                and diagnostic_ema50 > diagnostic_ema200
+                            ):
+                                ema_alignment = "BULLISH"
+                            else:
+                                ema_alignment = "MIXED"
+
+                        else:
+                            if (
+                                diagnostic_ema20 < diagnostic_ema50
+                                and diagnostic_ema50 < diagnostic_ema200
+                            ):
+                                ema_alignment = "BEARISH"
+                            else:
+                                ema_alignment = "MIXED"
+                    ema20_distance_pct = None
+                    ema50_distance_pct = None
+
+                    if (
+                        diagnostic_entry is not None
+                        and diagnostic_entry > 0
+                        and diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                    ):
+                        ema20_distance_pct = (
+                            abs(diagnostic_entry - diagnostic_ema20)
+                            / diagnostic_entry
+                        ) * 100
+
+                        ema50_distance_pct = (
+                            abs(diagnostic_entry - diagnostic_ema50)
+                            / diagnostic_entry
+                        ) * 100
+                    entry_score = 0
+                    entry_score_reasons = []
+
+                    if (
+                        (test_direction == "LONG" and ema_alignment == "BULLISH")
+                        or
+                        (test_direction == "SHORT" and ema_alignment == "BEARISH")
+                    ):
+                        entry_score += 40
+                        entry_score_reasons.append(
+                            "EMA alignment confirmed"
+                        )
+
+                    elif ema_alignment == "MIXED":
+                        entry_score += 20
+                        entry_score_reasons.append(
+                            "EMA alignment mixed"
+                        )
+
+                    if ema20_distance_pct is not None:
+                        if ema20_distance_pct <= 0.3:
+                            entry_score += 30
+                            entry_score_reasons.append(
+                                "Price close to EMA20"
+                            )
+                        elif ema20_distance_pct <= 0.7:
+                            entry_score += 20
+                            entry_score_reasons.append(
+                                "Price moderately close to EMA20"
+                            )
+                        elif ema20_distance_pct <= 1.5:
+                            entry_score += 10
+                            entry_score_reasons.append(
+                                "Price distant from EMA20"
+                            )
+
+                    if ema50_distance_pct is not None:
+                        if ema50_distance_pct <= 0.5:
+                            entry_score += 30
+                            entry_score_reasons.append(
+                                "Price close to EMA50"
+                            )
+                        elif ema50_distance_pct <= 1.0:
+                            entry_score += 20
+                            entry_score_reasons.append(
+                                "Price moderately close to EMA50"
+                            )
+                        elif ema50_distance_pct <= 2.0:
+                            entry_score += 10
+                            entry_score_reasons.append(
+                                "Price distant from EMA50"
+                            )
+
+                    entry_score = min(entry_score, 100)
+                    if entry_score >= 80:
+                        entry_grade = "A"
+                        entry_grade_label = "STRONG"
+
+                    elif entry_score >= 60:
+                        entry_grade = "B"
+                        entry_grade_label = "GOOD"
+
+                    elif entry_score >= 40:
+                        entry_grade = "C"
+                        entry_grade_label = "MODERATE"
+
+                    else:
+                        entry_grade = "D"
+                        entry_grade_label = "WEAK"
+                    entry_quality = "UNAVAILABLE"
+                    entry_warning = []
+
+                    if (
+                        diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                        and diagnostic_atr > 0
+                    ):
+                        ema20_distance = (
+                            abs(diagnostic_entry - diagnostic_ema20)
+                            / diagnostic_atr
+                        )
+
+                        ema50_distance = (
+                            abs(diagnostic_entry - diagnostic_ema50)
+                            / diagnostic_atr
+                        )
+
+                        if test_direction == "LONG":
+                            if diagnostic_entry < diagnostic_ema50:
+                                entry_warning.append(
+                                    "Цена ниже EMA50 для LONG"
+                                )
+
+                            if diagnostic_entry > diagnostic_ema20:
+                                if ema20_distance > 1.5:
+                                    entry_warning.append(
+                                        "Цена слишком удалена выше EMA20"
+                                    )
+
+                        else:
+                            if diagnostic_entry > diagnostic_ema50:
+                                entry_warning.append(
+                                    "Цена выше EMA50 для SHORT"
+                                )
+
+                            if diagnostic_entry < diagnostic_ema20:
+                                if ema20_distance > 1.5:
+                                    entry_warning.append(
+                                        "Цена слишком удалена ниже EMA20"
+                                    )
+
+                        if entry_warning:
+                            entry_quality = "POOR"
+                        elif ema20_distance <= 0.5:
+                            entry_quality = "GOOD"
+                        elif ema20_distance <= 1.5:
+                            entry_quality = "ACCEPTABLE"
+                        else:
+                            entry_quality = "POOR"
+
+                    diagnostic_stop_distance = diagnostic_atr * 1.5
+                    diagnostic_max_distance = diagnostic_atr * 2.0
+                    diagnostic_buffer = diagnostic_atr * 0.2
+
+                    diagnostic_atr_stop = (
+                        diagnostic_entry
+                        - direction_sign * diagnostic_stop_distance
+                    )
+
+                    diagnostic_targets = [
+                        diagnostic_entry
+                        + direction_sign * diagnostic_atr * multiplier
+                        for multiplier in (1, 2, 3)
+                    ]
+
+                    if test_direction == "LONG":
+                        diagnostic_structural_stop = (
+                            diagnostic_support - diagnostic_buffer
+                            if diagnostic_support is not None
+                            and 0 < diagnostic_support < diagnostic_entry
+                            else None
+                        )
+
+                        diagnostic_structural_target = (
+                            diagnostic_resistance
+                            if diagnostic_resistance is not None
+                            and diagnostic_resistance > diagnostic_entry
+                            else None
+                        )
+
+                    else:
+                        diagnostic_structural_stop = (
+                            diagnostic_resistance + diagnostic_buffer
+                            if diagnostic_resistance is not None
+                            and diagnostic_resistance > diagnostic_entry
+                            else None
+                        )
+
+                        diagnostic_structural_target = (
+                            diagnostic_support
+                            if diagnostic_support is not None
+                            and 0 < diagnostic_support < diagnostic_entry
+                            else None
+                        )
+
+                    structural_stop_eligible = (
+                        diagnostic_structural_stop is not None
+                        and abs(
+                            diagnostic_entry - diagnostic_structural_stop
+                        ) <= diagnostic_max_distance
+                    )
+
+                    if structural_stop_eligible:
+                        if test_direction == "LONG":
+                            diagnostic_stop = min(
+                                diagnostic_atr_stop,
+                                diagnostic_structural_stop
+                            )
+                        else:
+                            diagnostic_stop = max(
+                                diagnostic_atr_stop,
+                                diagnostic_structural_stop
+                            )
+                    else:
+                        diagnostic_stop = diagnostic_atr_stop
+
+                    if diagnostic_structural_target is not None:
+                        if test_direction == "LONG":
+                            diagnostic_targets[0] = min(
+                                diagnostic_targets[0],
+                                diagnostic_structural_target
+                            )
+                        else:
+                            diagnostic_targets[0] = max(
+                                diagnostic_targets[0],
+                                diagnostic_structural_target
+                            )
+
+                    diagnostic_risk = abs(
+                        diagnostic_entry - diagnostic_stop
+                    )
+
+                    diagnostic_rewards = [
+                        abs(target - diagnostic_entry)
+                        for target in diagnostic_targets
+                    ]
+
+                    stop_correct_side = (
+                        diagnostic_stop < diagnostic_entry
+                        if test_direction == "LONG"
+                        else diagnostic_stop > diagnostic_entry
+                    )
+
+                    targets_correct_side = all(
+                        target > diagnostic_entry
+                        if test_direction == "LONG"
+                        else target < diagnostic_entry
+                        for target in diagnostic_targets
+                    )
+
+                    
+                    targets_ordered = (
+                        diagnostic_targets[0]
+                        <= diagnostic_targets[1]
+                        <= diagnostic_targets[2]
+                        if test_direction == "LONG"
+                        else diagnostic_targets[0]
+                        >= diagnostic_targets[1]
+                        >= diagnostic_targets[2]
+                    )
+
+                    stop_within_limit = (
+                        diagnostic_risk
+                        <= diagnostic_max_distance + 0.00000001
+                    )
+
+                    duplicate_targets = (
+                        len(set(diagnostic_targets)) < 3
+                    )
+
+                    diagnostic_rr1 = (
+                        diagnostic_rewards[0] / diagnostic_risk
+                        if diagnostic_risk > 0 else None
+                    )
+
+                    diagnostic_rr2 = (
+                        diagnostic_rewards[1] / diagnostic_risk
+                        if diagnostic_risk > 0 else None
+                    )
+
+                    diagnostic_rr3 = (
+                        diagnostic_rewards[2] / diagnostic_risk
+                        if diagnostic_risk > 0 else None
+                    )
+
+                    minimum_rr1_passed = (
+                        diagnostic_rr1 is not None
+                        and diagnostic_rr1 >= 0.5
+                    )
+
+                    minimum_rr2_passed = (
+                        diagnostic_rr2 is not None
+                        and diagnostic_rr2 >= 1.0
+                    )
+
+                    minimum_rr3_passed = (
+                        diagnostic_rr3 is not None
+                        and diagnostic_rr3 >= 1.5
+                    )
+
+                    risk_atr_ratio = (
+                        diagnostic_risk / diagnostic_atr
+                        if diagnostic_atr > 0 else None
+                    )
+
+                    stop_quality = (
+                        "GOOD"
+                        if risk_atr_ratio is not None
+                        and risk_atr_ratio <= 1.5
+                        else "ACCEPTABLE"
+                        if risk_atr_ratio is not None
+                        and risk_atr_ratio <= 2.0
+                        else "POOR"
+                    )
+
+                    distance_to_structural_target_pct = (
+                        abs(
+                            diagnostic_structural_target
+                            - diagnostic_entry
+                        ) / diagnostic_entry * 100
+                        if diagnostic_structural_target is not None
+                        and diagnostic_entry > 0
+                        else None
+                    )
+
+                    diagnostic_passed = all([
+                        stop_correct_side,
+                        targets_correct_side,
+                        targets_ordered,
+                        stop_within_limit,
+                        diagnostic_risk > 0
+                    ])
+
+                    diagnostic_warning = any([
+                        duplicate_targets,
+                        not minimum_rr1_passed,
+                        not minimum_rr2_passed,
+                        not minimum_rr3_passed,
+                        stop_quality == "POOR",
+                        entry_quality == "POOR"
+                    ])
+
+                    structural_stop_used = (
+                        abs(
+                            diagnostic_stop - diagnostic_atr_stop
+                        ) > 0.00000001
+                    )
+
+                    if (
+                        not diagnostic_passed
+                        or stop_quality == "POOR"
+                        or entry_quality == "POOR"
+                    ):
+                        risk_level = "HIGH"
+
+                    elif (
+                        diagnostic_warning
+                        or stop_quality == "ACCEPTABLE"
+                    ):
+                        risk_level = "MEDIUM"
+
+                    else:
+                        risk_level = "LOW"
+
+                    if not diagnostic_passed:
+                        diagnostic_status = "failed"
+                    elif diagnostic_warning:
+                        diagnostic_status = "warning"
+                    else:
+                        diagnostic_status = "passed"
+                    # FINAL TRADE QUALITY 2.7
+
+                    final_trade_score = 0
+
+                    final_trade_score += entry_score * 0.4
+
+                    if stop_quality == "GOOD":
+                        final_trade_score += 20
+                    elif stop_quality == "ACCEPTABLE":
+                        final_trade_score += 10
+
+                    if diagnostic_rr3 is not None:
+                        diagnostic_rr3_score = round(
+                            diagnostic_rr3, 2
+                        )
+
+                        if diagnostic_rr3_score >= 2.0:
+                            final_trade_score += 30
+                        elif diagnostic_rr3_score >= 1.5:
+                            final_trade_score += 20
+                        elif diagnostic_rr3_score >= 1.0:
+                            final_trade_score += 10
+
+                    if diagnostic_passed:
+                        final_trade_score += 10
+
+                    if entry_quality == "POOR":
+                        final_trade_score -= 10
+
+                    if ema_alignment == "MIXED":
+                        final_trade_score -= 5
+
+                    final_trade_score = round(
+                        max(0, min(100, final_trade_score))
+                    )
+                    if final_trade_score >= 80:
+                        final_trade_grade = "A"
+                        final_trade_label = "EXCELLENT"
+
+                    elif final_trade_score >= 65:
+                        final_trade_grade = "B"
+                        final_trade_label = "GOOD"
+
+                    elif final_trade_score >= 50:
+                        final_trade_grade = "C"
+                        final_trade_label = "MODERATE"
+
+                    elif final_trade_score >= 35:
+                        final_trade_grade = "D"
+                        final_trade_label = "WEAK"
+
+                    else:
+                        final_trade_grade = "F"
+                        final_trade_label = "VERY WEAK"
+                    # TRADE DECISION ENGINE 2.8
+
+                    trade_decision = "CAUTION"
+                    trade_decision_reasons = []
+
+                    if not diagnostic_passed:
+                        trade_decision = "REJECTED"
+                        trade_decision_reasons.append(
+                            "Critical risk validation failed"
+                        )
+
+                    elif (
+                        risk_level == "HIGH"
+                        or final_trade_score < 35
+                        or entry_quality == "POOR"
+                    ):
+                        trade_decision = "REJECTED"
+                        trade_decision_reasons.append(
+                            "Trade quality below minimum requirements"
+                        )
+
+                    elif (
+                        risk_level == "LOW"
+                        and final_trade_score >= 65
+                        and entry_quality != "POOR"
+                        and diagnostic_status == "passed"
+                    ):
+                        trade_decision = "APPROVED"
+                        trade_decision_reasons.append(
+                            "All technical conditions satisfied"
+                        )
+
+                    else:
+                        trade_decision = "CAUTION"
+                        trade_decision_reasons.append(
+                            "Some technical conditions require caution"
+                        )
+                     # RISK EXPLANATION 2.8
+
+                    risk_explanation = []
+
+                    if diagnostic_status == "failed":
+                        risk_explanation.append(
+                            "Critical risk checks failed"
+                        )
+
+                    if risk_level == "HIGH":
+                        risk_explanation.append(
+                            "High risk level"
+                        )
+                    elif risk_level == "MEDIUM":
+                        risk_explanation.append(
+                            "Medium risk level"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "Low risk level"
+                        )
+
+                    if entry_quality == "POOR":
+                        risk_explanation.append(
+                            "Poor entry quality"
+                        )
+                    elif entry_quality == "ACCEPTABLE":
+                        risk_explanation.append(
+                            "Entry quality is acceptable"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "Good entry quality"
+                        )
+
+                    if ema_alignment == "MIXED":
+                        risk_explanation.append(
+                            "Mixed EMA alignment"
+                        )
+                    elif (
+                        (test_direction == "LONG" and ema_alignment == "BULLISH")
+                        or
+                        (test_direction == "SHORT" and ema_alignment == "BEARISH")
+                    ):
+                        risk_explanation.append(
+                            "EMA alignment supports trade direction"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "EMA alignment does not confirm trade direction"
+                        )
+
+                    if final_trade_score < 65:
+                        risk_explanation.append(
+                            "Final trade score below approval threshold"
+                        )
+
+                    if diagnostic_warning:
+                        risk_explanation.append(
+                            "Additional diagnostic warnings present"
+                        )
+
+                    risk_diagnostics["directions"][test_direction] = {
+                        "status": diagnostic_status,
+
+                        "risk_level": risk_level,
+
+                        "trade_decision": trade_decision,
+                        "trade_decision_reasons": trade_decision_reasons,
+                        "risk_explanation": risk_explanation,
+
+                        "final_trade_score": final_trade_score,
+                        "final_trade_grade": final_trade_grade,
+                        "final_trade_label": final_trade_label,
+                        
+                        "entry_quality": entry_quality,
+                        "entry_warning": entry_warning,
+
+                        "ema_alignment": ema_alignment,
+
+                        "ema20_distance_pct": round(
+                            ema20_distance_pct, 3
+                        ) if ema20_distance_pct is not None else None,
+
+                        "ema50_distance_pct": round(
+                            ema50_distance_pct, 3
+                        ) if ema50_distance_pct is not None else None,
+
+                        "entry_score": entry_score,
+                        "entry_grade": entry_grade,
+                        "entry_grade_label": entry_grade_label,
+                        "entry_score_reasons": entry_score_reasons,
+
+                        "entry_price": round(diagnostic_entry, 8),
+                        "stop_loss": round(diagnostic_stop, 8),
+                        "atr_stop_loss": round(diagnostic_atr_stop, 8),
+
+                        "structural_stop_eligible": structural_stop_eligible,
+                        "structural_stop_used": structural_stop_used,
+
+                        "actual_risk": round(diagnostic_risk, 8),
+
+                        "risk_atr_ratio": round(
+                            risk_atr_ratio, 2
+                        ) if risk_atr_ratio is not None else None,
+
+                        "stop_quality": stop_quality,
+
+                        "take_profit_1": round(diagnostic_targets[0], 8),
+                        "take_profit_2": round(diagnostic_targets[1], 8),
+                        "take_profit_3": round(diagnostic_targets[2], 8),
+
+                        "risk_reward_1": round(
+                            diagnostic_rr1, 2
+                        ) if diagnostic_rr1 is not None else None,
+
+                        "risk_reward_2": round(
+                            diagnostic_rr2, 2
+                        ) if diagnostic_rr2 is not None else None,
+
+                        "risk_reward_3": round(
+                            diagnostic_rr3, 2
+                        ) if diagnostic_rr3 is not None else None,
+
+                        "distance_to_structural_target_pct": round(
+                            distance_to_structural_target_pct, 2
+                        ) if distance_to_structural_target_pct is not None else None,
+
+                        "checks": {
+                            "stop_correct_side": stop_correct_side,
+                            "targets_correct_side": targets_correct_side,
+                            "targets_ordered": targets_ordered,
+                            "stop_within_2_atr": stop_within_limit,
+                            "duplicate_targets_warning": duplicate_targets,
+                            "minimum_rr1_0_5": minimum_rr1_passed,
+                            "minimum_rr2_1_0": minimum_rr2_passed,
+                            "minimum_rr3_1_5": minimum_rr3_passed
+                        }
+                    }
+
+
+            else:
+                risk_diagnostics["status"] = "unavailable"
+                risk_diagnostics["reason"] = (
+                    "Missing or invalid 4h price / ATR data"
+                )
+
+        else:
+            risk_diagnostics["status"] = "unavailable"
+            risk_diagnostics["reason"] = "4h timeframe data unavailable"
+
+        signals[current_market]["risk_diagnostics"] = risk_diagnostics
+        
+        
+
+    return {
+        "status": "success" if results else "error",
+        "results": results,
+        "errors": errors,
+        "signals": signals
+    }
+    
+
