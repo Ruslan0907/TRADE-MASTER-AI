@@ -1381,6 +1381,213 @@ async def ai_market_analysis(
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
+        
+        # RISK DIAGNOSTICS 2.2 — LONG / SHORT TEST
+
+        risk_diagnostics = {
+            "timeframe": "4h",
+            "method": "ATR + STRUCTURAL RISK CONTROL 2.2",
+            "directions": {}
+        }
+
+        diagnostic_data = timeframe_data.get("4h")
+
+        if diagnostic_data:
+            diagnostic_indicators = diagnostic_data.get(
+                "indicators", {}
+            )
+
+            diagnostic_entry = diagnostic_indicators.get("price")
+            diagnostic_atr = diagnostic_indicators.get("atr14")
+            diagnostic_support = diagnostic_indicators.get("support")
+            diagnostic_resistance = diagnostic_indicators.get(
+                "resistance"
+            )
+
+            if (
+                diagnostic_entry is not None
+                and diagnostic_atr is not None
+                and diagnostic_entry > 0
+                and diagnostic_atr > 0
+            ):
+                for test_direction in ("LONG", "SHORT"):
+
+                    direction_sign = (
+                        1 if test_direction == "LONG" else -1
+                    )
+
+                    diagnostic_stop_distance = diagnostic_atr * 1.5
+                    diagnostic_max_distance = diagnostic_atr * 2.0
+                    diagnostic_buffer = diagnostic_atr * 0.2
+
+                    diagnostic_atr_stop = (
+                        diagnostic_entry
+                        - direction_sign * diagnostic_stop_distance
+                    )
+
+                    diagnostic_targets = [
+                        diagnostic_entry
+                        + direction_sign * diagnostic_atr * multiplier
+                        for multiplier in (1, 2, 3)
+                    ]
+
+                    if test_direction == "LONG":
+                        diagnostic_structural_stop = (
+                            diagnostic_support - diagnostic_buffer
+                            if diagnostic_support is not None
+                            and 0 < diagnostic_support < diagnostic_entry
+                            else None
+                        )
+
+                        diagnostic_structural_target = (
+                            diagnostic_resistance
+                            if diagnostic_resistance is not None
+                            and diagnostic_resistance > diagnostic_entry
+                            else None
+                        )
+
+                    else:
+                        diagnostic_structural_stop = (
+                            diagnostic_resistance + diagnostic_buffer
+                            if diagnostic_resistance is not None
+                            and diagnostic_resistance > diagnostic_entry
+                            else None
+                        )
+
+                        diagnostic_structural_target = (
+                            diagnostic_support
+                            if diagnostic_support is not None
+                            and 0 < diagnostic_support < diagnostic_entry
+                            else None
+                        )
+
+                    structural_stop_eligible = (
+                        diagnostic_structural_stop is not None
+                        and abs(
+                            diagnostic_entry - diagnostic_structural_stop
+                        ) <= diagnostic_max_distance
+                    )
+
+                    if structural_stop_eligible:
+                        if test_direction == "LONG":
+                            diagnostic_stop = min(
+                                diagnostic_atr_stop,
+                                diagnostic_structural_stop
+                            )
+                        else:
+                            diagnostic_stop = max(
+                                diagnostic_atr_stop,
+                                diagnostic_structural_stop
+                            )
+                    else:
+                        diagnostic_stop = diagnostic_atr_stop
+
+                    if diagnostic_structural_target is not None:
+                        if test_direction == "LONG":
+                            diagnostic_targets = [
+                                min(target, diagnostic_structural_target)
+                                for target in diagnostic_targets
+                            ]
+                        else:
+                            diagnostic_targets = [
+                                max(target, diagnostic_structural_target)
+                                for target in diagnostic_targets
+                            ]
+
+                    diagnostic_risk = abs(
+                        diagnostic_entry - diagnostic_stop
+                    )
+
+                    diagnostic_rewards = [
+                        abs(target - diagnostic_entry)
+                        for target in diagnostic_targets
+                    ]
+
+                    stop_correct_side = (
+                        diagnostic_stop < diagnostic_entry
+                        if test_direction == "LONG"
+                        else diagnostic_stop > diagnostic_entry
+                    )
+
+                    targets_correct_side = all(
+                        target > diagnostic_entry
+                        if test_direction == "LONG"
+                        else target < diagnostic_entry
+                        for target in diagnostic_targets
+                    )
+
+                    targets_ordered = (
+                        diagnostic_targets[0]
+                        <= diagnostic_targets[1]
+                        <= diagnostic_targets[2]
+                        if test_direction == "LONG"
+                        else diagnostic_targets[0]
+                        >= diagnostic_targets[1]
+                        >= diagnostic_targets[2]
+                    )
+
+                    stop_within_limit = (
+                        diagnostic_risk
+                        <= diagnostic_max_distance + 0.00000001
+                    )
+
+                    duplicate_targets = (
+                        len(set(diagnostic_targets)) < 3
+                    )
+
+                    diagnostic_passed = all([
+                        stop_correct_side,
+                        targets_correct_side,
+                        targets_ordered,
+                        stop_within_limit,
+                        diagnostic_risk > 0
+                    ])
+
+                    risk_diagnostics["directions"][test_direction] = {
+                        "status": (
+                            "passed" if diagnostic_passed else "failed"
+                        ),
+                        "entry_price": round(diagnostic_entry, 8),
+                        "stop_loss": round(diagnostic_stop, 8),
+                        "atr_stop_loss": round(diagnostic_atr_stop, 8),
+                        "structural_stop_used": structural_stop_eligible,
+                        "actual_risk": round(diagnostic_risk, 8),
+
+                        "take_profit_1": round(diagnostic_targets[0], 8),
+                        "take_profit_2": round(diagnostic_targets[1], 8),
+                        "take_profit_3": round(diagnostic_targets[2], 8),
+
+                        "risk_reward_1": round(
+                            diagnostic_rewards[0] / diagnostic_risk, 2
+                        ) if diagnostic_risk > 0 else None,
+                        "risk_reward_2": round(
+                            diagnostic_rewards[1] / diagnostic_risk, 2
+                        ) if diagnostic_risk > 0 else None,
+                        "risk_reward_3": round(
+                            diagnostic_rewards[2] / diagnostic_risk, 2
+                        ) if diagnostic_risk > 0 else None,
+
+                        "checks": {
+                            "stop_correct_side": stop_correct_side,
+                            "targets_correct_side": targets_correct_side,
+                            "targets_ordered": targets_ordered,
+                            "stop_within_2_atr": stop_within_limit,
+                            "duplicate_targets_warning": duplicate_targets
+                        }
+                    }
+
+            else:
+                risk_diagnostics["status"] = "unavailable"
+                risk_diagnostics["reason"] = (
+                    "Missing or invalid 4h price / ATR data"
+                )
+
+        else:
+            risk_diagnostics["status"] = "unavailable"
+            risk_diagnostics["reason"] = "4h timeframe data unavailable"
+
+        signals[current_market]["risk_diagnostics"] = risk_diagnostics
+        
 
     return {
         "status": "success" if results else "error",
