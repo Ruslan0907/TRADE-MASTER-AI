@@ -1386,7 +1386,7 @@ async def ai_market_analysis(
 
         risk_diagnostics = {
             "timeframe": "4h",
-            "method": "ATR + STRUCTURAL RISK CONTROL 2.5",
+            "method": "ATR + STRUCTURAL RISK CONTROL 2.7",
             "directions": {}
         }
 
@@ -1805,11 +1805,65 @@ async def ai_market_analysis(
                         diagnostic_status = "warning"
                     else:
                         diagnostic_status = "passed"
+                    # FINAL TRADE QUALITY 2.7
+
+                    final_trade_score = 0
+
+                    final_trade_score += entry_score * 0.4
+
+                    if stop_quality == "GOOD":
+                        final_trade_score += 20
+                    elif stop_quality == "ACCEPTABLE":
+                        final_trade_score += 10
+
+                    if diagnostic_rr3 is not None:
+                        if diagnostic_rr3 >= 2.0:
+                            final_trade_score += 30
+                        elif diagnostic_rr3 >= 1.5:
+                            final_trade_score += 20
+                        elif diagnostic_rr3 >= 1.0:
+                            final_trade_score += 10
+
+                    if diagnostic_passed:
+                        final_trade_score += 10
+
+                    if entry_quality == "POOR":
+                        final_trade_score -= 10
+
+                    if ema_alignment == "MIXED":
+                        final_trade_score -= 5
+
+                    final_trade_score = round(
+                        max(0, min(100, final_trade_score))
+                    )
+                    if final_trade_score >= 80:
+                        final_trade_grade = "A"
+                        final_trade_label = "EXCELLENT"
+
+                    elif final_trade_score >= 65:
+                        final_trade_grade = "B"
+                        final_trade_label = "GOOD"
+
+                    elif final_trade_score >= 50:
+                        final_trade_grade = "C"
+                        final_trade_label = "MODERATE"
+
+                    elif final_trade_score >= 35:
+                        final_trade_grade = "D"
+                        final_trade_label = "WEAK"
+
+                    else:
+                        final_trade_grade = "F"
+                        final_trade_label = "VERY WEAK"
 
                     risk_diagnostics["directions"][test_direction] = {
                         "status": diagnostic_status,
 
                         "risk_level": risk_level,
+
+                        "final_trade_score": final_trade_score,
+                        "final_trade_grade": final_trade_grade,
+                        "final_trade_label": final_trade_label,
                         
                         "entry_quality": entry_quality,
                         "entry_warning": entry_warning,
