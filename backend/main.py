@@ -1176,7 +1176,8 @@ async def ai_market_analysis(
                     "Для SHORT не выполнено: "
                     + "; ".join(short_missing_conditions) + "."
                 )
-        # RISK ENGINE 2.0 — 4H
+        
+        # RISK ENGINE 2.1 — ATR + SUPPORT / RESISTANCE
 
         risk = None
 
@@ -1187,6 +1188,8 @@ async def ai_market_analysis(
 
             entry_price = risk_indicators.get("price")
             atr = risk_indicators.get("atr14")
+            support = risk_indicators.get("support")
+            resistance = risk_indicators.get("resistance")
 
             if (
                 entry_price is not None
@@ -1197,29 +1200,131 @@ async def ai_market_analysis(
                 stop_distance = atr * 1.5
 
                 if direction == "LONG":
-                    stop_loss = entry_price - stop_distance
-                    take_profit_1 = entry_price + atr
-                    take_profit_2 = entry_price + atr * 2
-                    take_profit_3 = entry_price + atr * 3
+                    atr_stop_loss = entry_price - stop_distance
+                    atr_take_profit_1 = entry_price + atr
+                    atr_take_profit_2 = entry_price + atr * 2
+                    atr_take_profit_3 = entry_price + atr * 3
+
+                    structural_stop = (
+                        support if support is not None
+                        and 0 < support < entry_price
+                        else None
+                    )
+
+                    if structural_stop is not None:
+                        stop_loss = min(
+                            atr_stop_loss,
+                            structural_stop - atr * 0.2
+                        )
+                    else:
+                        stop_loss = atr_stop_loss
+
+                    structural_target = (
+                        resistance if resistance is not None
+                        and resistance > entry_price
+                        else None
+                    )
+
+                    if structural_target is not None:
+                        take_profit_1 = min(
+                            atr_take_profit_1,
+                            structural_target
+                        )
+                        take_profit_2 = min(
+                            atr_take_profit_2,
+                            structural_target
+                        )
+                        take_profit_3 = min(
+                            atr_take_profit_3,
+                            structural_target
+                        )
+                    else:
+                        take_profit_1 = atr_take_profit_1
+                        take_profit_2 = atr_take_profit_2
+                        take_profit_3 = atr_take_profit_3
 
                 else:
-                    stop_loss = entry_price + stop_distance
-                    take_profit_1 = entry_price - atr
-                    take_profit_2 = entry_price - atr * 2
-                    take_profit_3 = entry_price - atr * 3
+                    atr_stop_loss = entry_price + stop_distance
+                    atr_take_profit_1 = entry_price - atr
+                    atr_take_profit_2 = entry_price - atr * 2
+                    atr_take_profit_3 = entry_price - atr * 3
+
+                    structural_stop = (
+                        resistance if resistance is not None
+                        and resistance > entry_price
+                        else None
+                    )
+
+                    if structural_stop is not None:
+                        stop_loss = max(
+                            atr_stop_loss,
+                            structural_stop + atr * 0.2
+                        )
+                    else:
+                        stop_loss = atr_stop_loss
+
+                    structural_target = (
+                        support if support is not None
+                        and 0 < support < entry_price
+                        else None
+                    )
+
+                    if structural_target is not None:
+                        take_profit_1 = max(
+                            atr_take_profit_1,
+                            structural_target
+                        )
+                        take_profit_2 = max(
+                            atr_take_profit_2,
+                            structural_target
+                        )
+                        take_profit_3 = max(
+                            atr_take_profit_3,
+                            structural_target
+                        )
+                    else:
+                        take_profit_1 = atr_take_profit_1
+                        take_profit_2 = atr_take_profit_2
+                        take_profit_3 = atr_take_profit_3
+
+                actual_risk = abs(entry_price - stop_loss)
+
+                actual_reward_1 = abs(take_profit_1 - entry_price)
+                actual_reward_2 = abs(take_profit_2 - entry_price)
+                actual_reward_3 = abs(take_profit_3 - entry_price)
 
                 risk = {
                     "timeframe": "4h",
+                    "method": "ATR + SUPPORT / RESISTANCE",
                     "entry_price": round(entry_price, 8),
                     "atr": round(atr, 8),
+                    "support": round(support, 8)
+                    if support is not None else None,
+                    "resistance": round(resistance, 8)
+                    if resistance is not None else None,
+
                     "stop_loss": round(stop_loss, 8),
                     "take_profit_1": round(take_profit_1, 8),
                     "take_profit_2": round(take_profit_2, 8),
                     "take_profit_3": round(take_profit_3, 8),
-                    "risk_reward_1": round(1 / 1.5, 2),
-                    "risk_reward_2": round(2 / 1.5, 2),
-                    "risk_reward_3": round(3 / 1.5, 2)
+
+                    "atr_stop_loss": round(atr_stop_loss, 8),
+                    "atr_take_profit_1": round(atr_take_profit_1, 8),
+                    "atr_take_profit_2": round(atr_take_profit_2, 8),
+                    "atr_take_profit_3": round(atr_take_profit_3, 8),
+
+                    "actual_risk": round(actual_risk, 8),
+                    "risk_reward_1": round(
+                        actual_reward_1 / actual_risk, 2
+                    ) if actual_risk > 0 else None,
+                    "risk_reward_2": round(
+                        actual_reward_2 / actual_risk, 2
+                    ) if actual_risk > 0 else None,
+                    "risk_reward_3": round(
+                        actual_reward_3 / actual_risk, 2
+                    ) if actual_risk > 0 else None
                 }
+                
 
         signals[current_market] = {
             "direction": direction,
