@@ -1386,7 +1386,7 @@ async def ai_market_analysis(
 
         risk_diagnostics = {
             "timeframe": "4h",
-            "method": "ATR + STRUCTURAL RISK CONTROL 2.2",
+            "method": "ATR + STRUCTURAL RISK CONTROL 2.5",
             "directions": {}
         }
 
@@ -1419,6 +1419,106 @@ async def ai_market_analysis(
                     direction_sign = (
                         1 if test_direction == "LONG" else -1
                     )
+                    ema_alignment = "UNAVAILABLE"
+
+                    if (
+                        diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                        and diagnostic_indicators.get("ema", {}).get("ema200") is not None
+                    ):
+                        diagnostic_ema200 = diagnostic_indicators.get(
+                            "ema", {}
+                        ).get("ema200")
+
+                        if test_direction == "LONG":
+                            if (
+                                diagnostic_ema20 > diagnostic_ema50
+                                and diagnostic_ema50 > diagnostic_ema200
+                            ):
+                                ema_alignment = "BULLISH"
+                            else:
+                                ema_alignment = "MIXED"
+
+                        else:
+                            if (
+                                diagnostic_ema20 < diagnostic_ema50
+                                and diagnostic_ema50 < diagnostic_ema200
+                            ):
+                                ema_alignment = "BEARISH"
+                            else:
+                                ema_alignment = "MIXED"
+                    ema20_distance_pct = None
+                    ema50_distance_pct = None
+
+                    if (
+                        diagnostic_entry is not None
+                        and diagnostic_entry > 0
+                        and diagnostic_ema20 is not None
+                        and diagnostic_ema50 is not None
+                    ):
+                        ema20_distance_pct = (
+                            abs(diagnostic_entry - diagnostic_ema20)
+                            / diagnostic_entry
+                        ) * 100
+
+                        ema50_distance_pct = (
+                            abs(diagnostic_entry - diagnostic_ema50)
+                            / diagnostic_entry
+                        ) * 100
+                    entry_score = 0
+                    entry_score_reasons = []
+
+                    if (
+                        (test_direction == "LONG" and ema_alignment == "BULLISH")
+                        or
+                        (test_direction == "SHORT" and ema_alignment == "BEARISH")
+                    ):
+                        entry_score += 40
+                        entry_score_reasons.append(
+                            "EMA alignment confirmed"
+                        )
+
+                    elif ema_alignment == "MIXED":
+                        entry_score += 20
+                        entry_score_reasons.append(
+                            "EMA alignment mixed"
+                        )
+
+                    if ema20_distance_pct is not None:
+                        if ema20_distance_pct <= 0.3:
+                            entry_score += 30
+                            entry_score_reasons.append(
+                                "Price close to EMA20"
+                            )
+                        elif ema20_distance_pct <= 0.7:
+                            entry_score += 20
+                            entry_score_reasons.append(
+                                "Price moderately close to EMA20"
+                            )
+                        elif ema20_distance_pct <= 1.5:
+                            entry_score += 10
+                            entry_score_reasons.append(
+                                "Price distant from EMA20"
+                            )
+
+                    if ema50_distance_pct is not None:
+                        if ema50_distance_pct <= 0.5:
+                            entry_score += 30
+                            entry_score_reasons.append(
+                                "Price close to EMA50"
+                            )
+                        elif ema50_distance_pct <= 1.0:
+                            entry_score += 20
+                            entry_score_reasons.append(
+                                "Price moderately close to EMA50"
+                            )
+                        elif ema50_distance_pct <= 2.0:
+                            entry_score += 10
+                            entry_score_reasons.append(
+                                "Price distant from EMA50"
+                            )
+
+                    entry_score = min(entry_score, 100)
                     entry_quality = "UNAVAILABLE"
                     entry_warning = []
 
@@ -1698,6 +1798,19 @@ async def ai_market_analysis(
                         
                         "entry_quality": entry_quality,
                         "entry_warning": entry_warning,
+
+                        "ema_alignment": ema_alignment,
+
+                        "ema20_distance_pct": round(
+                            ema20_distance_pct, 3
+                        ) if ema20_distance_pct is not None else None,
+
+                        "ema50_distance_pct": round(
+                            ema50_distance_pct, 3
+                        ) if ema50_distance_pct is not None else None,
+
+                        "entry_score": entry_score,
+                        "entry_score_reasons": entry_score_reasons,
 
                         "entry_price": round(diagnostic_entry, 8),
                         "stop_loss": round(diagnostic_stop, 8),
