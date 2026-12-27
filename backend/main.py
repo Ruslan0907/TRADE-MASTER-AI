@@ -1996,6 +1996,14 @@ async def ai_market_analysis(
                         "final_trade_score": final_trade_score,
                         "final_trade_grade": final_trade_grade,
                         "final_trade_label": final_trade_label,
+
+                        "trade_quality_status": (
+                            "REJECTED" if trade_decision == "REJECTED"
+                            else "EXCELLENT" if final_trade_grade == "A"
+                            else "GOOD" if final_trade_grade == "B"
+                            else "MODERATE" if final_trade_grade == "C"
+                            else "WEAK"
+                        ),
                         
                         "entry_quality": entry_quality,
                         "entry_warning": entry_warning,
