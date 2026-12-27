@@ -1859,11 +1859,51 @@ async def ai_market_analysis(
                     else:
                         final_trade_grade = "F"
                         final_trade_label = "VERY WEAK"
+                    # TRADE DECISION ENGINE 2.8
+
+                    trade_decision = "CAUTION"
+                    trade_decision_reasons = []
+
+                    if not diagnostic_passed:
+                        trade_decision = "REJECTED"
+                        trade_decision_reasons.append(
+                            "Critical risk validation failed"
+                        )
+
+                    elif (
+                        risk_level == "HIGH"
+                        or final_trade_score < 35
+                        or entry_quality == "POOR"
+                    ):
+                        trade_decision = "REJECTED"
+                        trade_decision_reasons.append(
+                            "Trade quality below minimum requirements"
+                        )
+
+                    elif (
+                        risk_level == "LOW"
+                        and final_trade_score >= 65
+                        and entry_quality != "POOR"
+                        and diagnostic_status == "passed"
+                    ):
+                        trade_decision = "APPROVED"
+                        trade_decision_reasons.append(
+                            "All technical conditions satisfied"
+                        )
+
+                    else:
+                        trade_decision = "CAUTION"
+                        trade_decision_reasons.append(
+                            "Some technical conditions require caution"
+                        )
 
                     risk_diagnostics["directions"][test_direction] = {
                         "status": diagnostic_status,
 
                         "risk_level": risk_level,
+
+                        "trade_decision": trade_decision,
+                        "trade_decision_reasons": trade_decision_reasons,
 
                         "final_trade_score": final_trade_score,
                         "final_trade_grade": final_trade_grade,
