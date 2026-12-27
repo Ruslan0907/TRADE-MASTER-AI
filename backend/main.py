@@ -1076,16 +1076,90 @@ async def ai_market_analysis(
                 "Подтверждение объёмом умеренное."
             )
 
+        
+        # ENTRY CONDITIONS ENGINE 2.0
+
+        long_entry_checks = [
+            {
+                "condition": "Преобладание LONG на коротких таймфреймах",
+                "passed": short_bullish > short_bearish
+            },
+            {
+                "condition": "Преобладание LONG на длинных таймфреймах",
+                "passed": long_bullish > long_bearish
+            },
+            {
+                "condition": "Сила сигнала не ниже 65",
+                "passed": strength >= 65
+            }
+        ]
+
+        short_entry_checks = [
+            {
+                "condition": "Преобладание SHORT на коротких таймфреймах",
+                "passed": short_bearish > short_bullish
+            },
+            {
+                "condition": "Преобладание SHORT на длинных таймфреймах",
+                "passed": long_bearish > long_bullish
+            },
+            {
+                "condition": "Сила сигнала не ниже 65",
+                "passed": strength >= 65
+            }
+        ]
+
+        long_missing_conditions = [
+            item["condition"]
+            for item in long_entry_checks
+            if not item["passed"]
+        ]
+
+        short_missing_conditions = [
+            item["condition"]
+            for item in short_entry_checks
+            if not item["passed"]
+        ]
+
+        long_entry_ready = all(
+            item["passed"] for item in long_entry_checks
+        )
+
+        short_entry_ready = all(
+            item["passed"] for item in short_entry_checks
+        )
+
         if direction == "WAIT":
             explanation.append(
                 "Сигнал не подтверждён: условия входа недостаточно согласованы."
             )
-            
+
+            if long_missing_conditions:
+                explanation.append(
+                    "Для LONG не выполнено: "
+                    + "; ".join(long_missing_conditions) + "."
+                )
+
+            if short_missing_conditions:
+                explanation.append(
+                    "Для SHORT не выполнено: "
+                    + "; ".join(short_missing_conditions) + "."
+                )
+
         signals[current_market] = {
             "direction": direction,
             "strength": strength,
             "signal_quality": signal_quality,
             "explanation": explanation,
+
+            "entry_status": direction,
+            "long_entry_ready": long_entry_ready,
+            "short_entry_ready": short_entry_ready,
+            "long_entry_checks": long_entry_checks,
+            "short_entry_checks": short_entry_checks,
+            "long_missing_conditions": long_missing_conditions,
+            "short_missing_conditions": short_missing_conditions,
+
             "long_timeframes": long_timeframes,
             "short_timeframes": short_timeframes,
             "neutral_timeframes": neutral_timeframes,
@@ -1123,4 +1197,5 @@ async def ai_market_analysis(
         "errors": errors,
         "signals": signals
     }
+    
 
