@@ -1896,6 +1896,67 @@ async def ai_market_analysis(
                         trade_decision_reasons.append(
                             "Some technical conditions require caution"
                         )
+                     # RISK EXPLANATION 2.8
+
+                    risk_explanation = []
+
+                    if diagnostic_status == "failed":
+                        risk_explanation.append(
+                            "Critical risk checks failed"
+                        )
+
+                    if risk_level == "HIGH":
+                        risk_explanation.append(
+                            "High risk level"
+                        )
+                    elif risk_level == "MEDIUM":
+                        risk_explanation.append(
+                            "Medium risk level"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "Low risk level"
+                        )
+
+                    if entry_quality == "POOR":
+                        risk_explanation.append(
+                            "Poor entry quality"
+                        )
+                    elif entry_quality == "ACCEPTABLE":
+                        risk_explanation.append(
+                            "Entry quality is acceptable"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "Good entry quality"
+                        )
+
+                    if ema_alignment == "MIXED":
+                        risk_explanation.append(
+                            "Mixed EMA alignment"
+                        )
+                    elif (
+                        (test_direction == "LONG" and ema_alignment == "BULLISH")
+                        or
+                        (test_direction == "SHORT" and ema_alignment == "BEARISH")
+                    ):
+                        risk_explanation.append(
+                            "EMA alignment supports trade direction"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "EMA alignment does not confirm trade direction"
+                        )
+
+                    if final_trade_score < 65:
+                        risk_explanation.append(
+                            "Final trade score below approval threshold"
+                        )
+
+                    if diagnostic_warning:
+                        risk_explanation.append(
+                            "Additional diagnostic warnings present"
+                        )
 
                     risk_diagnostics["directions"][test_direction] = {
                         "status": diagnostic_status,
@@ -1904,6 +1965,7 @@ async def ai_market_analysis(
 
                         "trade_decision": trade_decision,
                         "trade_decision_reasons": trade_decision_reasons,
+                        "risk_explanation": risk_explanation,
 
                         "final_trade_score": final_trade_score,
                         "final_trade_grade": final_trade_grade,
