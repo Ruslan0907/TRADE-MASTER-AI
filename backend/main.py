@@ -2004,6 +2004,18 @@ async def ai_market_analysis(
                             else "MODERATE" if final_trade_grade == "C"
                             else "WEAK"
                         ),
+
+                        "trade_quality_explanation": (
+                            ["Trade rejected by risk control"]
+                            if trade_decision == "REJECTED"
+                            else ["Excellent trade quality"]
+                            if final_trade_grade == "A"
+                            else ["Good trade quality"]
+                            if final_trade_grade == "B"
+                            else ["Moderate trade quality; additional confirmation recommended"]
+                            if final_trade_grade == "C"
+                            else ["Weak trade quality; trade conditions are insufficient"]
+                        ),
                         
                         "entry_quality": entry_quality,
                         "entry_warning": entry_warning,
