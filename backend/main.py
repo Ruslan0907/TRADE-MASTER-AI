@@ -2094,7 +2094,8 @@ async def ai_market_analysis(
             risk_diagnostics["reason"] = "4h timeframe data unavailable"
 
         signals[current_market]["risk_diagnostics"] = risk_diagnostics
-        # SIGNAL & RISK INTEGRATION 4.0
+        
+        # SIGNAL & RISK INTEGRATION 4.1
 
         risk_directions = risk_diagnostics.get("directions") or {}
 
@@ -2129,9 +2130,15 @@ async def ai_market_analysis(
 
         elif risk_decision == "REJECTED":
             integrated_trade_decision = "REJECTED"
-            integrated_trade_reasons = (
-                selected_risk.get("trade_decision_reasons", [])
+
+            integrated_trade_reasons = list(
+                selected_risk.get("trade_decision_reasons") or []
             )
+
+            if not integrated_trade_reasons:
+                integrated_trade_reasons.append(
+                    "Risk diagnostics rejected the trade"
+                )
 
         elif risk_decision == "APPROVED" and entry_ready:
             integrated_trade_decision = "APPROVED"
@@ -2143,7 +2150,7 @@ async def ai_market_analysis(
             integrated_trade_decision = "CAUTION"
 
             integrated_trade_reasons = list(
-                selected_risk.get("trade_decision_reasons", [])
+                selected_risk.get("trade_decision_reasons") or []
             )
 
             if not entry_ready:
@@ -2155,11 +2162,16 @@ async def ai_market_analysis(
                     long_missing_conditions
                     if direction == "LONG"
                     else short_missing_conditions
-                )
-
+                ) or []
 
                 integrated_trade_reasons.extend(
-                    missing_conditions
+                    item for item in missing_conditions
+                    if item not in integrated_trade_reasons
+                )
+
+            if not integrated_trade_reasons:
+                integrated_trade_reasons.append(
+                    "Trade requires additional confirmation"
                 )
 
         else:
@@ -2177,6 +2189,7 @@ async def ai_market_analysis(
         signals[current_market]["integrated_direction"] = integrated_direction
         signals[current_market]["integrated_trade_decision"] = integrated_trade_decision
         signals[current_market]["integrated_trade_reasons"] = integrated_trade_reasons
+        
         
         
 
