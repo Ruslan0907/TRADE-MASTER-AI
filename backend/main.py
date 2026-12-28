@@ -1847,6 +1847,51 @@ async def ai_market_analysis(
                             diagnostic_stop - diagnostic_atr_stop
                         ) > 0.00000001
                     )
+                    structural_stop_distance = (
+                        abs(
+                            diagnostic_entry - diagnostic_structural_stop
+                        )
+                        if diagnostic_structural_stop is not None
+                        else None
+                    )
+
+                    structural_stop_distance_atr = (
+                        structural_stop_distance / diagnostic_atr
+                        if structural_stop_distance is not None
+                        and diagnostic_atr > 0
+                        else None
+                    )
+
+                    if diagnostic_structural_stop is None:
+                        structural_stop_rejection_reason = (
+                            "NO_VALID_SWING_LEVEL"
+                        )
+                    elif not structural_stop_eligible:
+                        structural_stop_rejection_reason = (
+                            "EXCEEDS_2_ATR"
+                        )
+                    else:
+                        structural_stop_rejection_reason = None
+
+                    structural_stop_source = (
+                        "SWING_SUPPORT"
+                        if test_direction == "LONG"
+                        else "SWING_RESISTANCE"
+                    )
+
+                    structural_level_price = (
+                        diagnostic_swing_support
+                        if test_direction == "LONG"
+                        else diagnostic_swing_resistance
+                    )
+
+                    structural_stop_selection_reason = (
+                        "STRUCTURAL_STOP_APPLIED"
+                        if structural_stop_used
+                        else "ATR_STOP_RETAINED_MORE_CONSERVATIVE"
+                        if structural_stop_eligible
+                        else "ATR_FALLBACK"
+                    )
 
                     if (
                         not diagnostic_passed
@@ -2106,6 +2151,29 @@ async def ai_market_analysis(
 
                         "structural_stop_eligible": structural_stop_eligible,
                         "structural_stop_used": structural_stop_used,
+                        "structural_stop_source": structural_stop_source,
+                        "structural_level_price": (
+                            round(structural_level_price, 8)
+                            if structural_level_price is not None
+                            else None
+                        ),
+                        "structural_stop_candidate": (
+                            round(diagnostic_structural_stop, 8)
+                            if diagnostic_structural_stop is not None
+                            else None
+                        ),
+                        "structural_stop_distance": (
+                            round(structural_stop_distance, 8)
+                            if structural_stop_distance is not None
+                            else None
+                        ),
+                        "structural_stop_distance_atr": (
+                            round(structural_stop_distance_atr, 2)
+                            if structural_stop_distance_atr is not None
+                            else None
+                        ),
+                        "structural_stop_rejection_reason": structural_stop_rejection_reason,
+                        "structural_stop_selection_reason": structural_stop_selection_reason,
 
                         "actual_risk": round(diagnostic_risk, 8),
 
