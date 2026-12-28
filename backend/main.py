@@ -1031,18 +1031,10 @@ async def ai_market_analysis(
 
         direction = "WAIT"
 
-        if (
-            short_bullish > short_bearish
-            and long_bullish > long_bearish
-            and strength >= 65
-        ):
+        if long_bullish > long_bearish:
             direction = "LONG"
 
-        elif (
-            short_bearish > short_bullish
-            and long_bearish > long_bullish
-            and strength >= 65
-        ):
+        elif long_bearish > long_bullish:
             direction = "SHORT"
 
         # SIGNAL EXPLANATION ENGINE 2.0
@@ -1343,7 +1335,15 @@ async def ai_market_analysis(
             "signal_quality": signal_quality,
             "explanation": explanation,
 
-            "entry_status": direction,
+            "entry_status": (
+                "READY" if (
+                    direction == "LONG" and long_entry_ready
+                ) or (
+                    direction == "SHORT" and short_entry_ready
+                )
+                else "WAIT" if direction in ("LONG", "SHORT")
+                else "NOT_APPLICABLE"
+            ),
             "long_entry_ready": long_entry_ready,
             "short_entry_ready": short_entry_ready,
             "long_entry_checks": long_entry_checks,
