@@ -1234,6 +1234,8 @@ async def ai_market_analysis(
             atr = risk_indicators.get("atr14")
             support = risk_indicators.get("support")
             resistance = risk_indicators.get("resistance")
+            swing_support = risk_indicators.get("swing_support")
+            swing_resistance = risk_indicators.get("swing_resistance")
 
             if (
                 entry_price is not None
@@ -1253,9 +1255,9 @@ async def ai_market_analysis(
                     atr_take_profit_3 = entry_price + atr * 3
 
                     structural_stop = (
-                        support - structural_buffer
-                        if support is not None
-                        and 0 < support < entry_price
+                        swing_support - structural_buffer
+                        if swing_support is not None
+                        and 0 < swing_support < entry_price
                         else None
                     )
 
@@ -1301,9 +1303,9 @@ async def ai_market_analysis(
                     atr_take_profit_3 = entry_price - atr * 3
 
                     structural_stop = (
-                        resistance + structural_buffer
-                        if resistance is not None
-                        and resistance > entry_price
+                        swing_resistance + structural_buffer
+                        if swing_resistance is not None
+                        and swing_resistance > entry_price
                         else None
                     )
 
