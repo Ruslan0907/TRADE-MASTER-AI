@@ -682,6 +682,55 @@ async def ai_market_analysis(
         support = min(c["low"] for c in recent_candles)
         resistance = max(c["high"] for c in recent_candles)
 
+        swing_lows = []
+        swing_highs = []
+
+        for i in range(2, len(recent_candles) - 2):
+            current_low = recent_candles[i]["low"]
+            current_high = recent_candles[i]["high"]
+
+            previous_lows = [
+                recent_candles[j]["low"]
+                for j in (i - 2, i - 1)
+            ]
+            next_lows = [
+                recent_candles[j]["low"]
+                for j in (i + 1, i + 2)
+            ]
+
+            previous_highs = [
+                recent_candles[j]["high"]
+                for j in (i - 2, i - 1)
+            ]
+            next_highs = [
+                recent_candles[j]["high"]
+                for j in (i + 1, i + 2)
+            ]
+
+            if (
+                current_low < min(previous_lows)
+                and current_low <= min(next_lows)
+            ):
+                swing_lows.append(current_low)
+
+            if (
+                current_high > max(previous_highs)
+                and current_high >= max(next_highs)
+            ):
+                swing_highs.append(current_high)
+
+        current_price = closes[-1]
+
+        swing_support = max(
+            (level for level in swing_lows if level < current_price),
+            default=None
+        )
+
+        swing_resistance = min(
+            (level for level in swing_highs if level > current_price),
+            default=None
+        )
+
         current_volume = volumes[-1]
         average_volume = sum(volumes[-20:]) / 20
         atr14 = calculate_atr(candles, 14)
@@ -716,6 +765,8 @@ async def ai_market_analysis(
             },
             "support": support,
             "resistance": resistance,
+            "swing_support": swing_support,
+            "swing_resistance": swing_resistance,
             "atr14": atr14,
             "candles_used": len(candles)
         }
