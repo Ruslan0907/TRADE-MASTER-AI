@@ -1458,6 +1458,12 @@ async def ai_market_analysis(
             diagnostic_resistance = diagnostic_indicators.get(
                 "resistance"
             )
+            diagnostic_swing_support = diagnostic_indicators.get(
+                "swing_support"
+            )
+            diagnostic_swing_resistance = diagnostic_indicators.get(
+                "swing_resistance"
+            )
 
             if (
                 diagnostic_entry is not None
@@ -1652,10 +1658,14 @@ async def ai_market_analysis(
                     ]
 
                     if test_direction == "LONG":
+                        diagnostic_swing_support = diagnostic_indicators.get(
+                            "swing_support"
+                        )
+
                         diagnostic_structural_stop = (
-                            diagnostic_support - diagnostic_buffer
-                            if diagnostic_support is not None
-                            and 0 < diagnostic_support < diagnostic_entry
+                            diagnostic_swing_support - diagnostic_buffer
+                            if diagnostic_swing_support is not None
+                            and 0 < diagnostic_swing_support < diagnostic_entry
                             else None
                         )
 
@@ -1667,10 +1677,14 @@ async def ai_market_analysis(
                         )
 
                     else:
+                        diagnostic_swing_resistance = diagnostic_indicators.get(
+                            "swing_resistance"
+                        )
+
                         diagnostic_structural_stop = (
-                            diagnostic_resistance + diagnostic_buffer
-                            if diagnostic_resistance is not None
-                            and diagnostic_resistance > diagnostic_entry
+                            diagnostic_swing_resistance + diagnostic_buffer
+                            if diagnostic_swing_resistance is not None
+                            and diagnostic_swing_resistance > diagnostic_entry
                             else None
                         )
 
