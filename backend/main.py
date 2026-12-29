@@ -714,14 +714,111 @@ async def ai_market_analysis(
         return round(atr, 8)
         
 
+       
     def calculate_indicators(candles):
+        import math
+
+        if not isinstance(candles, (list, tuple)):
+            raise ValueError("Invalid candles format")
+
         if len(candles) < 200:
             raise ValueError(
                 f"Not enough closed candles: {len(candles)}"
             )
 
-        closes = [c["close"] for c in candles]
-        volumes = [c["volume"] for c in candles]
+        validated_candles = []
+        previous_timestamp = None
+
+        for index, candle in enumerate(candles):
+            if not isinstance(candle, dict):
+                raise ValueError(
+                    f"Invalid candle at index {index}"
+                )
+
+            try:
+                timestamp = int(candle["timestamp"])
+                open_price = float(candle["open"])
+                high = float(candle["high"])
+                low = float(candle["low"])
+                close = float(candle["close"])
+                volume = float(candle["volume"])
+
+            except (KeyError, TypeError, ValueError, OverflowError):
+                raise ValueError(
+                    f"Invalid candle values at index {index}"
+                )
+
+            numeric_values = (
+                open_price,
+                high,
+                low,
+                close,
+                volume
+            )
+
+            if timestamp <= 0:
+                raise ValueError(
+                    f"Invalid candle timestamp at index {index}"
+                )
+
+            if not all(math.isfinite(value) for value in numeric_values):
+                raise ValueError(
+                    f"Non-finite candle value at index {index}"
+                )
+
+            if min(open_price, high, low, close) <= 0:
+                raise ValueError(
+                    f"Non-positive price at index {index}"
+                )
+
+            if volume < 0:
+                raise ValueError(
+                    f"Negative volume at index {index}"
+                )
+
+            if high < low:
+                raise ValueError(
+                    f"Invalid candle high/low at index {index}"
+                )
+
+            if not (low <= open_price <= high):
+                raise ValueError(
+                    f"Invalid candle open at index {index}"
+                )
+
+            if not (low <= close <= high):
+                raise ValueError(
+                    f"Invalid candle close at index {index}"
+                )
+
+            if (
+                previous_timestamp is not None
+                and timestamp <= previous_timestamp
+            ):
+                raise ValueError(
+                    "Candle timestamps are not strictly increasing"
+                )
+
+            previous_timestamp = timestamp
+
+            validated_candles.append({
+                "timestamp": timestamp,
+                "open": open_price,
+                "high": high,
+                "low": low,
+                "close": close,
+                "volume": volume
+            })
+
+        closes = [
+            candle["close"]
+            for candle in validated_candles
+        ]
+
+        volumes = [
+            candle["volume"]
+            for candle in validated_candles
+        ]
 
         ema20 = calculate_ema(closes, 20)
         ema50 = calculate_ema(closes, 50)
@@ -733,7 +830,8 @@ async def ai_market_analysis(
         macd_values = [
             ema12[i] - ema26[i]
             for i in range(len(closes))
-            if ema12[i] is not None and ema26[i] is not None
+            if ema12[i] is not None
+            and ema26[i] is not None
         ]
 
         signal_values = calculate_ema(macd_values, 9)
@@ -741,10 +839,17 @@ async def ai_market_analysis(
         macd = macd_values[-1]
         signal = signal_values[-1]
 
-        recent_candles = candles[-50:]
+        recent_candles = validated_candles[-50:]
 
-        support = min(c["low"] for c in recent_candles)
-        resistance = max(c["high"] for c in recent_candles)
+        support = min(
+            candle["low"]
+            for candle in recent_candles
+        )
+
+        resistance = max(
+            candle["high"]
+            for candle in recent_candles
+        )
 
         swing_lows = []
         swing_highs = []
@@ -757,6 +862,7 @@ async def ai_market_analysis(
                 recent_candles[j]["low"]
                 for j in (i - 2, i - 1)
             ]
+
             next_lows = [
                 recent_candles[j]["low"]
                 for j in (i + 1, i + 2)
@@ -766,6 +872,7 @@ async def ai_market_analysis(
                 recent_candles[j]["high"]
                 for j in (i - 2, i - 1)
             ]
+
             next_highs = [
                 recent_candles[j]["high"]
                 for j in (i + 1, i + 2)
@@ -786,18 +893,30 @@ async def ai_market_analysis(
         current_price = closes[-1]
 
         swing_support = max(
-            (level for level in swing_lows if level < current_price),
+            (
+                level
+                for level in swing_lows
+                if level < current_price
+            ),
             default=None
         )
 
         swing_resistance = min(
-            (level for level in swing_highs if level > current_price),
+            (
+                level
+                for level in swing_highs
+                if level > current_price
+            ),
             default=None
         )
 
         current_volume = volumes[-1]
         average_volume = sum(volumes[-20:]) / 20
-        atr14 = calculate_atr(candles, 14)
+
+        atr14 = calculate_atr(
+            validated_candles,
+            14
+        )
 
         if ema20[-1] > ema50[-1] > ema200[-1]:
             trend = "BULLISH"
@@ -807,7 +926,7 @@ async def ai_market_analysis(
             trend = "NEUTRAL"
 
         return {
-            "price": closes[-1],
+            "price": current_price,
             "trend": trend,
             "ema": {
                 "ema20": round(ema20[-1], 8),
@@ -832,10 +951,11 @@ async def ai_market_analysis(
             "swing_support": swing_support,
             "swing_resistance": swing_resistance,
             "atr14": atr14,
-            "candles_used": len(candles)
+            "candles_used": len(validated_candles)
         }
 
     markets_to_check = (
+
         ["spot", "swap"] if market == "both" else [market]
     )
 
