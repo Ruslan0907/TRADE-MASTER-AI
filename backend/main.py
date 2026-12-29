@@ -2272,6 +2272,7 @@ async def ai_market_analysis(
                             "minimum_rr2_1_0": minimum_rr2_passed,
                             "minimum_rr3_1_5": minimum_rr3_passed
                         }
+                    }
 
 
             else:
