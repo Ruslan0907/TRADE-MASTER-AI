@@ -2597,6 +2597,22 @@ async def ai_market_analysis(
         signals[current_market]["integrated_direction"] = integrated_direction
         signals[current_market]["integrated_trade_decision"] = integrated_trade_decision
         signals[current_market]["integrated_trade_reasons"] = integrated_trade_reasons
+        # INTEGRATED ENTRY STATUS 1.0
+
+        if integrated_trade_decision == "APPROVED":
+            integrated_entry_status = "READY"
+        elif integrated_trade_decision == "CAUTION":
+            integrated_entry_status = "CAUTION"
+        elif integrated_trade_decision == "REJECTED":
+            integrated_entry_status = "REJECTED"
+        elif integrated_trade_decision == "WAIT":
+            integrated_entry_status = "WAIT"
+        else:
+            integrated_entry_status = "UNAVAILABLE"
+
+        signals[current_market]["integrated_entry_status"] = (
+            integrated_entry_status
+        )
         
         
 
