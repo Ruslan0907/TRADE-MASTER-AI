@@ -1264,35 +1264,30 @@ async def ai_market_analysis(
             bearish / total * 100
         ) if total else 0
 
-        # SIGNAL QUALITY ENGINE 2.0
+      
+        # SIGNAL QUALITY ENGINE 2.1
 
-        trend_total = (
-            short_trend_bullish
-            + short_trend_bearish
-            + long_trend_bullish
-            + long_trend_bearish
-        )
+        expected_timeframes = len(ANALYSIS_TIMEFRAMES)
 
-        momentum_total = (
-            momentum_bullish + momentum_bearish
-        )
+        trend_capacity = expected_timeframes * 2
+        momentum_capacity = expected_timeframes * 2
 
         trend_quality = (
             max(
                 short_trend_bullish + long_trend_bullish,
                 short_trend_bearish + long_trend_bearish
-            ) / trend_total * 100
-        ) if trend_total else 0
+            ) / trend_capacity * 100
+        ) if trend_capacity else 0
 
         momentum_quality = (
             max(momentum_bullish, momentum_bearish)
-            / momentum_total * 100
-        ) if momentum_total else 0
+            / momentum_capacity * 100
+        ) if momentum_capacity else 0
 
         volume_quality = (
             volume_confirmations
-            / len(timeframe_data) * 100
-        ) if timeframe_data else 0
+            / expected_timeframes * 100
+        ) if expected_timeframes else 0
 
         signal_quality = round(
             trend_quality * 0.40
@@ -1309,6 +1304,7 @@ async def ai_market_analysis(
         signal_quality = max(
             0, min(100, signal_quality)
         )
+
 
         direction = "WAIT"
 
