@@ -2404,11 +2404,27 @@ async def ai_market_analysis(
         
         
 
-    return {
-        "status": "success" if results else "error",
-        "results": results,
-        "errors": errors,
-        "signals": signals
-    }
+        expected_timeframes = (
+        len(markets_to_check) * len(ANALYSIS_TIMEFRAMES)
+        )
+
+        loaded_timeframes = sum(
+            len(timeframe_data)
+            for timeframe_data in results.values()
+        )
+
+        if loaded_timeframes == 0:
+            analysis_status = "error"
+        elif loaded_timeframes < expected_timeframes:
+            analysis_status = "partial"
+        else:
+            analysis_status = "success"
+
+        return {
+            "status": analysis_status,
+            "results": results,
+            "errors": errors,
+            "signals": signals
+        }
     
 
