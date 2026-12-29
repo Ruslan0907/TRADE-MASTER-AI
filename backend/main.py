@@ -1320,7 +1320,13 @@ async def ai_market_analysis(
                 "Импульс на разных таймфреймах направлен в разные стороны."
             )
 
+        
         # ENTRY CONDITIONS ENGINE 2.0
+
+        all_timeframes_loaded = all(
+            timeframe in timeframe_data
+            for timeframe in ANALYSIS_TIMEFRAMES
+        )
 
         long_entry_checks = [
             {
@@ -1334,6 +1340,10 @@ async def ai_market_analysis(
             {
                 "condition": "Сила сигнала не ниже 65",
                 "passed": long_strength >= 65
+            },
+            {
+                "condition": "Все 13 таймфреймов загружены",
+                "passed": all_timeframes_loaded
             }
         ]
 
@@ -1349,6 +1359,10 @@ async def ai_market_analysis(
             {
                 "condition": "Сила сигнала не ниже 65",
                 "passed": short_strength >= 65
+            },
+            {
+                "condition": "Все 13 таймфреймов загружены",
+                "passed": all_timeframes_loaded
             }
         ]
 
@@ -1371,6 +1385,7 @@ async def ai_market_analysis(
             for item in short_entry_checks
             if not item["passed"]
         ]
+
 
         if direction == "WAIT":
             explanation.append(
