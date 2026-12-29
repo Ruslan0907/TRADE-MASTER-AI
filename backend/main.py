@@ -1426,12 +1426,13 @@ async def ai_market_analysis(
             "explanation": explanation,
 
             "entry_status": (
-                "READY" if (
-                    direction == "LONG" and long_entry_ready
-                ) or (
-                    direction == "SHORT" and short_entry_ready
+                "READY"
+                if (
+                    (direction == "LONG" and long_entry_ready)
+                    or (direction == "SHORT" and short_entry_ready)
                 )
-                else "WAIT" if direction in ("LONG", "SHORT")
+                else "WAIT"
+                if direction in ("LONG", "SHORT")
                 else "NOT_APPLICABLE"
             ),
             "long_entry_ready": long_entry_ready,
