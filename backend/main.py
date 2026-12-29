@@ -2224,13 +2224,7 @@ async def ai_market_analysis(
                     "Missing or invalid 4h price / ATR data"
                 )
 
-        else:
-            risk_diagnostics["status"] = "unavailable"
-            risk_diagnostics["reason"] = "4h timeframe data 
-unavailable"
-
-        signals[current_market]["risk_diagnostics"] = 
-risk_diagnostics
+        signals[current_market]["risk_diagnostics"] = risk_diagnostics
 
         # RISK OUTPUT — LONG / SHORT 2.8
 
