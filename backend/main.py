@@ -2655,8 +2655,6 @@ async def ai_market_analysis(
             integrated_entry_status
         )
         
-        
-
     expected_timeframes = (
         len(markets_to_check) * len(ANALYSIS_TIMEFRAMES)
     )
@@ -2666,12 +2664,42 @@ async def ai_market_analysis(
         for timeframe_data in results.values()
     )
 
+    risk_ready_markets = 0
+
+    for checked_market in markets_to_check:
+        market_price = current_market_prices.get(
+            checked_market
+        )
+
+        market_4h = results.get(
+            checked_market, {}
+        ).get("4h")
+
+        market_indicators = (
+            market_4h.get("indicators", {})
+            if market_4h else {}
+        )
+
+        market_atr = market_indicators.get("atr14")
+
+        if (
+            safe_float(market_price) > 0
+            and safe_float(market_atr) > 0
+        ):
+            risk_ready_markets += 1
+
     if loaded_timeframes == 0:
         analysis_status = "error"
-    elif loaded_timeframes < expected_timeframes:
+
+    elif (
+        loaded_timeframes < expected_timeframes
+        or risk_ready_markets < len(markets_to_check)
+    ):
         analysis_status = "partial"
+
     else:
         analysis_status = "success"
+
 
     return {
         "status": analysis_status,
