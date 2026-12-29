@@ -2137,6 +2137,82 @@ async def ai_market_analysis(
         signals[current_market][
             "multi_timeframe_intelligence"
         ] = multi_timeframe_intelligence
+        # MTF SIGNAL QUALITY INTEGRATION 1.0
+
+        mtf_quality_adjustment = 0
+        mtf_quality_reason = "Недостаточно данных MTF для корректировки"
+
+        signal_direction = signals[current_market].get(
+            "direction", "WAIT"
+        )
+
+        signal_quality_before_mtf = signals[current_market].get(
+            "signal_quality", 0
+        )
+
+        if mtf_valid_timeframes >= 10:
+
+            if signal_direction in ("LONG", "SHORT"):
+
+                if mtf_direction == signal_direction:
+                    mtf_quality_adjustment += 5
+                    mtf_quality_reason = (
+                        "MTF подтверждает направление сигнала"
+                    )
+
+                elif mtf_direction in ("LONG", "SHORT"):
+                    mtf_quality_adjustment -= 10
+                    mtf_quality_reason = (
+                        "MTF противоречит направлению сигнала"
+                    )
+
+                else:
+                    mtf_quality_reason = (
+                        "MTF не показывает выраженного направления"
+                    )
+
+                if mtf_trend_conflict:
+                    mtf_quality_adjustment -= 5
+                    mtf_quality_reason += (
+                        "; краткосрочный и глобальный тренды конфликтуют"
+                    )
+
+            else:
+                mtf_quality_reason = (
+                    "Основной сигнал WAIT — корректировка не применяется"
+                )
+
+        else:
+            mtf_quality_reason = (
+                "Недостаточно подтверждённых таймфреймов MTF"
+            )
+
+        signal_quality_after_mtf = max(
+            0,
+            min(
+                100,
+                signal_quality_before_mtf
+                + mtf_quality_adjustment
+            )
+        )
+
+        signals[current_market]["signal_quality"] = (
+            signal_quality_after_mtf
+        )
+
+        signals[current_market]["multi_timeframe_intelligence"][
+            "quality_integration"
+        ] = {
+            "version": "1.0",
+            "applied": mtf_valid_timeframes >= 10
+            and signal_direction in ("LONG", "SHORT"),
+            "signal_direction": signal_direction,
+            "mtf_direction": mtf_direction,
+            "quality_before": signal_quality_before_mtf,
+            "adjustment": mtf_quality_adjustment,
+            "quality_after": signal_quality_after_mtf,
+            "reason": mtf_quality_reason
+        }
 
         
         # RISK DIAGNOSTICS 2.2 — LONG / SHORT TEST
