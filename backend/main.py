@@ -2402,29 +2402,28 @@ async def ai_market_analysis(
         signals[current_market]["integrated_trade_reasons"] = integrated_trade_reasons
         
         
-        
 
-        expected_timeframes = (
+    expected_timeframes = (
         len(markets_to_check) * len(ANALYSIS_TIMEFRAMES)
-        )
+    )
 
-        loaded_timeframes = sum(
-            len(timeframe_data)
-            for timeframe_data in results.values()
-        )
+    loaded_timeframes = sum(
+        len(timeframe_data)
+        for timeframe_data in results.values()
+    )
 
-        if loaded_timeframes == 0:
-            analysis_status = "error"
-        elif loaded_timeframes < expected_timeframes:
-            analysis_status = "partial"
-        else:
-            analysis_status = "success"
+    if loaded_timeframes == 0:
+        analysis_status = "error"
+    elif loaded_timeframes < expected_timeframes:
+        analysis_status = "partial"
+    else:
+        analysis_status = "success"
 
-        return {
-            "status": analysis_status,
-            "results": results,
-            "errors": errors,
-            "signals": signals
-        }
+    return {
+        "status": analysis_status,
+        "results": results,
+        "errors": errors,
+        "signals": signals
+    }
     
 
