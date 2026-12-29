@@ -1422,7 +1422,7 @@ async def ai_market_analysis(
 
         risk_diagnostics = {
             "timeframe": "4h",
-            "method": "ATR + STRUCTURAL RISK CONTROL 2.8",
+            "method": "ATR + STRUCTURAL RISK CONTROL 2.2",
             "directions": {}
         }
 
