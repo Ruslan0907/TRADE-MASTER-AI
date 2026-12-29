@@ -1014,6 +1014,45 @@ async def ai_market_analysis(
         for key, value in errors.items()
         if value
     }
+    # CURRENT MARKET PRICE — OKX TICKER
+
+    current_market_prices = {}
+
+    ticker_tasks = [
+        get_okx_tickers(
+            "SPOT" if current_market == "spot" else "SWAP"
+        )
+        for current_market in markets_to_check
+    ]
+
+    ticker_results = await asyncio.gather(
+        *ticker_tasks,
+        return_exceptions=True
+    )
+
+    for current_market, ticker_data in zip(
+        markets_to_check,
+        ticker_results
+    ):
+        current_market_prices[current_market] = None
+
+        if isinstance(ticker_data, Exception):
+            continue
+
+        expected_inst_id = (
+            f"{symbol}-USDT"
+            if current_market == "spot"
+            else f"{symbol}-USDT-SWAP"
+        )
+
+        for ticker in ticker_data:
+            if ticker.get("instId") == expected_inst_id:
+                last_price = safe_float(ticker.get("last"))
+
+                if last_price > 0:
+                    current_market_prices[current_market] = last_price
+
+                break
 
         
     signals = {}
@@ -1423,7 +1462,7 @@ async def ai_market_analysis(
         if direction in ("LONG", "SHORT") and risk_data:
             risk_indicators = risk_data.get("indicators", {})
 
-            entry_price = risk_indicators.get("price")
+            entry_price = current_market_prices.get(current_market)
             atr = risk_indicators.get("atr14")
             support = risk_indicators.get("support")
             resistance = risk_indicators.get("resistance")
@@ -1653,7 +1692,7 @@ async def ai_market_analysis(
                 "indicators", {}
             )
 
-            diagnostic_entry = diagnostic_indicators.get("price")
+            diagnostic_entry = current_market_prices.get(current_market)
             diagnostic_atr = diagnostic_indicators.get("atr14")
             diagnostic_ema = diagnostic_indicators.get("ema", {})
 
