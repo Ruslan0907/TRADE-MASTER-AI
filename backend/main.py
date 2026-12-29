@@ -2228,8 +2228,7 @@ async def ai_market_analysis(
 
         # RISK OUTPUT — LONG / SHORT 2.8
 
-        risk_directions = risk_diagnostics.get("directions") or 
-{}
+        risk_directions = risk_diagnostics.get("directions") or {}
 
         signals[current_market]["risk_long"] = (
             risk_directions.get("LONG")
