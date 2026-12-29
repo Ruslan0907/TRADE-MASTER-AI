@@ -1041,6 +1041,13 @@ async def ai_market_analysis(
         strength = round(
             max(bullish, bearish) / total * 100
         ) if total else 0
+        long_strength = round(
+            bullish / total * 100
+        ) if total else 0
+
+        short_strength = round(
+            bearish / total * 100
+        ) if total else 0
 
         # SIGNAL QUALITY ENGINE 2.0
 
@@ -1150,7 +1157,7 @@ async def ai_market_analysis(
             },
             {
                 "condition": "Сила сигнала не ниже 65",
-                "passed": strength >= 65
+                "passed": long_strength >= 65
             }
         ]
 
@@ -1165,7 +1172,7 @@ async def ai_market_analysis(
             },
             {
                 "condition": "Сила сигнала не ниже 65",
-                "passed": strength >= 65
+                "passed": short_strength >= 65
             }
         ]
 
@@ -1367,6 +1374,8 @@ async def ai_market_analysis(
             "direction": direction,
             "risk": risk,
             "strength": strength,
+            "long_strength": long_strength,
+            "short_strength": short_strength,
             "signal_quality": signal_quality,
             "explanation": explanation,
 
