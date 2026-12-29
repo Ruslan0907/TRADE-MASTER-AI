@@ -911,7 +911,13 @@ async def ai_market_analysis(
         )
 
         current_volume = volumes[-1]
-        average_volume = sum(volumes[-20:]) / 20
+
+        previous_volumes = volumes[-21:-1]
+
+        average_volume = (
+            sum(previous_volumes) / len(previous_volumes)
+        ) if previous_volumes else 0
+
 
         atr14 = calculate_atr(
             validated_candles,
