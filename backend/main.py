@@ -475,7 +475,7 @@ async def scanner_top100(
             )
 
         return {
-            "status": "success",
+            "status": "partial" if errors else "success",
             "scanner": "TRADE MASTER AI",
             "version": "1.3",
             "source": {
@@ -1840,7 +1840,7 @@ async def ai_market_analysis(
                         not minimum_rr2_passed,
                         not minimum_rr3_passed,
                         stop_quality == "POOR",
-                        entry_quality == "POOR"
+                        entry_quality in ("POOR", "UNAVAILABLE")
                     ])
 
                     structural_stop_used = (
@@ -2070,6 +2070,10 @@ async def ai_market_analysis(
                     elif entry_quality == "ACCEPTABLE":
                         risk_explanation.append(
                             "Entry quality is acceptable"
+                        )
+                    elif entry_quality == "UNAVAILABLE":
+                        risk_explanation.append(
+                            "Entry quality unavailable — EMA data missing"
                         )
 
                     if ema_alignment == "MIXED":
