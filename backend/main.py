@@ -2226,13 +2226,26 @@ async def ai_market_analysis(
 
         else:
             risk_diagnostics["status"] = "unavailable"
-            risk_diagnostics["reason"] = "4h timeframe data unavailable"
+            risk_diagnostics["reason"] = "4h timeframe data 
+unavailable"
 
-        signals[current_market]["risk_diagnostics"] = risk_diagnostics
+        signals[current_market]["risk_diagnostics"] = 
+risk_diagnostics
+
+        # RISK OUTPUT — LONG / SHORT 2.8
+
+        risk_directions = risk_diagnostics.get("directions") or 
+{}
+
+        signals[current_market]["risk_long"] = (
+            risk_directions.get("LONG")
+        )
+
+        signals[current_market]["risk_short"] = (
+            risk_directions.get("SHORT")
+        )
         
         # SIGNAL & RISK INTEGRATION 4.1
-
-        risk_directions = risk_diagnostics.get("directions") or {}
 
         selected_risk = (
             risk_directions.get(direction)
