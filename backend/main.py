@@ -1345,7 +1345,7 @@ async def ai_market_analysis(
             }
         ]
 
-                short_entry_checks = [
+        short_entry_checks = [
             {
                 "condition": "Преобладание SHORT на коротких таймфреймах",
                 "passed": short_bearish > short_bullish
