@@ -198,11 +198,14 @@ async def markets_universe(
 # OKX CANDLES
 # ==========================================
 
+
 async def okx_fallback(
     limit=100,
     symbol="BTC-USDT",
     timeframe="1m"
 ):
+    import math
+
     if timeframe not in TIMEFRAMES:
         raise ValueError(f"Unsupported timeframe: {timeframe}")
 
@@ -219,26 +222,79 @@ async def okx_fallback(
         response.raise_for_status()
         payload = response.json()
 
-    if payload.get("code") != "0":
-        raise ValueError(payload.get("msg", "OKX candle request failed"))
+    if not isinstance(payload, dict) or payload.get("code") != "0":
+        message = (
+            payload.get("msg", "OKX candle request failed")
+            if isinstance(payload, dict)
+            else "Invalid OKX response"
+        )
+        raise ValueError(message)
 
     rows = payload.get("data", [])
+
+    if not isinstance(rows, list):
+        raise ValueError("Invalid OKX candle data")
+
     candles = []
 
     for row in reversed(rows):
-        if len(row) < 9 or row[8] != "1":
+        if not isinstance(row, (list, tuple)) or len(row) < 9:
+            continue
+
+        if row[8] != "1":
+            continue
+
+        try:
+            timestamp = int(row[0])
+            open_price = float(row[1])
+            high = float(row[2])
+            low = float(row[3])
+            close = float(row[4])
+            volume = float(row[5])
+
+            numeric_values = (
+                open_price,
+                high,
+                low,
+                close,
+                volume
+            )
+
+            if timestamp <= 0:
+                continue
+
+            if not all(math.isfinite(value) for value in numeric_values):
+                continue
+
+            if min(open_price, high, low, close) <= 0:
+                continue
+
+            if volume < 0:
+                continue
+
+            if high < low:
+                continue
+
+            if not (low <= open_price <= high):
+                continue
+
+            if not (low <= close <= high):
+                continue
+
+        except (TypeError, ValueError, OverflowError):
             continue
 
         candles.append({
-            "timestamp": int(row[0]),
-            "open": float(row[1]),
-            "high": float(row[2]),
-            "low": float(row[3]),
-            "close": float(row[4]),
-            "volume": float(row[5])
+            "timestamp": timestamp,
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume
         })
 
     return candles
+
 
 
 
