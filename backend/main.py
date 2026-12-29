@@ -923,6 +923,18 @@ async def ai_market_analysis(
             validated_candles,
             14
         )
+        atr50 = calculate_atr(
+            validated_candles,
+            50
+        )
+
+        atr_volatility_ratio = (
+            round(atr14 / atr50, 4)
+            if atr14 is not None
+            and atr50 is not None
+            and atr50 > 0
+            else None
+        )
 
         if ema20[-1] > ema50[-1] > ema200[-1]:
             trend = "BULLISH"
@@ -957,7 +969,165 @@ async def ai_market_analysis(
             "swing_support": swing_support,
             "swing_resistance": swing_resistance,
             "atr14": atr14,
+            "atr50": atr50,
+            "atr_volatility_ratio": atr_volatility_ratio,
             "candles_used": len(validated_candles)
+        }
+    # MARKET REGIME DETECTION ENGINE 1.0
+
+    def detect_market_regime(indicators):
+
+        price = indicators.get("price", 0)
+
+        ema = indicators.get("ema", {})
+        ema20 = ema.get("ema20", 0)
+        ema50 = ema.get("ema50", 0)
+        ema200 = ema.get("ema200", 0)
+
+        rsi = indicators.get("rsi14")
+
+        macd = indicators.get("macd", {})
+        macd_hist = macd.get("histogram", 0)
+
+        volatility_ratio = indicators.get(
+            "atr_volatility_ratio"
+        )
+
+        reasons = []
+
+        if (
+            price <= 0
+            or ema20 <= 0
+            or ema50 <= 0
+            or ema200 <= 0
+            or rsi is None
+        ):
+            return {
+                "regime": "TRANSITION",
+                "confidence": 0,
+                "volatility": "UNKNOWN",
+                "reasons": ["Недостаточно данных"]
+            }
+
+        if (
+            volatility_ratio is not None
+            and volatility_ratio >= 1.5
+        ):
+            return {
+                "regime": "HIGH_VOLATILITY",
+                "confidence": min(
+                    95,
+                    round(60 + (volatility_ratio - 1.5) * 40)
+                ),
+                "volatility": "HIGH",
+                "volatility_ratio": volatility_ratio,
+                "reasons": [
+                    "ATR14 значительно выше ATR50"
+                ]
+            }
+
+        bullish_conditions = [
+            ema20 > ema50,
+            ema50 > ema200,
+            price > ema20,
+            rsi >= 52,
+            macd_hist > 0
+        ]
+
+        bearish_conditions = [
+            ema20 < ema50,
+            ema50 < ema200,
+            price < ema20,
+            rsi <= 48,
+            macd_hist < 0
+        ]
+
+        bullish_score = sum(bullish_conditions)
+        bearish_score = sum(bearish_conditions)
+
+        if (
+            ema20 > ema50 > ema200
+            and price > ema20
+            and bullish_score >= 4
+        ):
+            reasons.append("EMA подтверждают восходящий тренд")
+
+            if rsi >= 52:
+                reasons.append("RSI поддерживает рост")
+
+            if macd_hist > 0:
+                reasons.append("MACD подтверждает импульс")
+
+            return {
+                "regime": "TRENDING_UP",
+                "confidence": min(
+                    95, 55 + bullish_score * 8
+                ),
+                "volatility": "NORMAL",
+                "reasons": reasons
+            }
+
+        if (
+            ema20 < ema50 < ema200
+            and price < ema20
+            and bearish_score >= 4
+        ):
+            reasons.append("EMA подтверждают нисходящий тренд")
+
+            if rsi <= 48:
+                reasons.append("RSI поддерживает снижение")
+
+            if macd_hist < 0:
+                reasons.append("MACD подтверждает импульс")
+
+            return {
+                "regime": "TRENDING_DOWN",
+                "confidence": min(
+                    95, 55 + bearish_score * 8
+                ),
+                "volatility": "NORMAL",
+                "reasons": reasons
+            }
+
+        ema_spread = (
+            (max(ema20, ema50, ema200)
+             - min(ema20, ema50, ema200))
+            / price
+        ) * 100
+
+        macd_relative = (
+            abs(macd_hist) / price
+        ) * 100
+
+        if (
+            ema_spread <= 0.5
+            and 45 <= rsi <= 55
+            and macd_relative <= 0.05
+        ):
+            return {
+                "regime": "RANGING",
+                "confidence": 85,
+                "volatility": "NORMAL",
+                "reasons": [
+                    "EMA расположены близко друг к другу",
+                    "RSI находится в нейтральной зоне",
+                    "MACD не показывает сильного импульса"
+                ]
+            }
+
+        return {
+            "regime": "TRANSITION",
+            "confidence": 50,
+            "volatility": (
+                "ELEVATED"
+                if volatility_ratio is not None
+                and volatility_ratio >= 1.25
+                else "NORMAL"
+            ),
+            "volatility_ratio": volatility_ratio,
+            "reasons": [
+                "Нет достаточного подтверждения тренда или диапазона"
+            ]
         }
 
     markets_to_check = (
@@ -985,6 +1155,10 @@ async def ai_market_analysis(
                 )
 
             indicators = calculate_indicators(candles)
+
+            indicators["market_regime"] = (
+                detect_market_regime(indicators)
+            )
 
             return current_market, timeframe, {
                 "instId": inst_id,
