@@ -1271,125 +1271,21 @@ async def ai_market_analysis(
             0, min(100, signal_quality)
         )
 
-        direction = "WAIT"
-
-        if long_bullish > long_bearish:
-            direction = "LONG"
-
-        elif long_bearish > long_bullish:
-            direction = "SHORT"
-
-        # SIGNAL EXPLANATION ENGINE 2.0
-
-
-        explanation = []
-
-        if long_timeframes:
+        if direction == "LONG" and not long_entry_ready:
             explanation.append(
-                "LONG поддерживают таймфреймы: "
-                + ", ".join(long_timeframes) + "."
+                "LONG выбран, но вход не разрешён: "
+                + "; ".join(long_missing_conditions) + "."
             )
 
-        if short_timeframes:
+        elif direction == "SHORT" and not short_entry_ready:
             explanation.append(
-                "SHORT поддерживают таймфреймы: "
-                + ", ".join(short_timeframes) + "."
+                "SHORT выбран, но вход не разрешён: "
+                + "; ".join(short_missing_conditions) + "."
             )
 
-        if neutral_timeframes:
+        elif direction == "WAIT":
             explanation.append(
-                "Нейтральные таймфреймы: "
-                + ", ".join(neutral_timeframes) + "."
-            )
-
-        if trend_conflict:
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды противоречат друг другу."
-            )
-        elif short_trend_bullish > short_trend_bearish and long_trend_bullish > long_trend_bearish:
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды поддерживают рост."
-            )
-        elif short_trend_bearish > short_trend_bullish and long_trend_bearish > long_trend_bullish:
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды поддерживают снижение."
-            )
-
-        if momentum_conflict:
-            explanation.append(
-                "Импульс на разных таймфреймах направлен в разные стороны."
-            )
-
-        
-        # ENTRY CONDITIONS ENGINE 2.0
-
-        all_timeframes_loaded = all(
-            timeframe in timeframe_data
-            for timeframe in ANALYSIS_TIMEFRAMES
-        )
-
-        long_entry_checks = [
-            {
-                "condition": "Преобладание LONG на коротких таймфреймах",
-                "passed": short_bullish > short_bearish
-            },
-            {
-                "condition": "Преобладание LONG на длинных таймфреймах",
-                "passed": long_bullish > long_bearish
-            },
-            {
-                "condition": "Сила сигнала не ниже 65",
-                "passed": long_strength >= 65
-            },
-            {
-                "condition": "Все 13 таймфреймов загружены",
-                "passed": all_timeframes_loaded
-            }
-        ]
-
-        short_entry_checks = [
-            {
-                "condition": "Преобладание SHORT на коротких таймфреймах",
-                "passed": short_bearish > short_bullish
-            },
-            {
-                "condition": "Преобладание SHORT на длинных таймфреймах",
-                "passed": long_bearish > long_bullish
-            },
-            {
-                "condition": "Сила сигнала не ниже 65",
-                "passed": short_strength >= 65
-            },
-            {
-                "condition": "Все 13 таймфреймов загружены",
-                "passed": all_timeframes_loaded
-            }
-        ]
-
-        long_entry_ready = all(
-            item["passed"] for item in long_entry_checks
-        )
-
-        short_entry_ready = all(
-            item["passed"] for item in short_entry_checks
-        )
-
-        long_missing_conditions = [
-            item["condition"]
-            for item in long_entry_checks
-            if not item["passed"]
-        ]
-
-        short_missing_conditions = [
-            item["condition"]
-            for item in short_entry_checks
-            if not item["passed"]
-        ]
-
-
-        if direction == "WAIT":
-            explanation.append(
-                "Сигнал не подтверждён: условия входа недостаточно согласованы."
+                "Направление не определено: условия входа недостаточно согласованы."
             )
 
             if long_missing_conditions:
