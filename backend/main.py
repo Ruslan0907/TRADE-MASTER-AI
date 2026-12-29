@@ -1128,29 +1128,53 @@ async def ai_market_analysis(
             explanation.append(
                 "Импульс на разных таймфреймах направлен в разные стороны."
             )
-        elif momentum_bullish > momentum_bearish:
+         
+        # SIGNAL EXPLANATION ENGINE 2.0
+
+        explanation = []
+
+        if long_timeframes:
             explanation.append(
-                "Общий импульс преимущественно бычий."
-            )
-        elif momentum_bearish > momentum_bullish:
-            explanation.append(
-                "Общий импульс преимущественно медвежий."
+                "LONG поддерживают таймфреймы: "
+                + ", ".join(long_timeframes) + "."
             )
 
-        if volume_quality < 35:
+        if short_timeframes:
             explanation.append(
-                "Подтверждение объёмом слабое."
-            )
-        elif volume_quality >= 60:
-            explanation.append(
-                "Объём подтверждает движение рынка."
-            )
-        else:
-            explanation.append(
-                "Подтверждение объёмом умеренное."
+                "SHORT поддерживают таймфреймы: "
+                + ", ".join(short_timeframes) + "."
             )
 
-        
+        if neutral_timeframes:
+            explanation.append(
+                "Нейтральные таймфреймы: "
+                + ", ".join(neutral_timeframes) + "."
+            )
+
+        if trend_conflict:
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды противоречат друг другу."
+            )
+        elif (
+            short_trend_bullish > short_trend_bearish
+            and long_trend_bullish > long_trend_bearish
+        ):
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают рост."
+            )
+        elif (
+            short_trend_bearish > short_trend_bullish
+            and long_trend_bearish > long_trend_bullish
+        ):
+            explanation.append(
+                "Краткосрочный и долгосрочный тренды поддерживают снижение."
+            )
+
+        if momentum_conflict:
+            explanation.append(
+                "Импульс на разных таймфреймах направлен в разные стороны."
+            )
+
         # ENTRY CONDITIONS ENGINE 2.0
 
         long_entry_checks = [
@@ -1183,6 +1207,14 @@ async def ai_market_analysis(
             }
         ]
 
+        long_entry_ready = all(
+            item["passed"] for item in long_entry_checks
+        )
+
+        short_entry_ready = all(
+            item["passed"] for item in short_entry_checks
+        )
+
         long_missing_conditions = [
             item["condition"]
             for item in long_entry_checks
@@ -1194,51 +1226,6 @@ async def ai_market_analysis(
             for item in short_entry_checks
             if not item["passed"]
         ]
-
-    direction == "LONG" and long_entry_ready
-                ) or (
-                    direction == "SHORT" and short_entry_ready
-                )
-                else "WAIT" if direction in ("LONG", "SHORT")
-                else "NOT_APPLICABLE"
-            ),
-            "long_entry_ready": long_entry_ready,
-            "short_entry_ready": short_entry_ready,
-            "long_entry_checks": long_entry_checks,
-            "short_entry_checks": short_entry_checks,
-            "long_missing_conditions": long_missing_conditions,
-            "short_missing_conditions": short_missing_conditions,
-
-            "long_timeframes": long_timeframes,
-            "short_timeframes": short_timeframes,
-            "neutral_timeframes": neutral_timeframes,
-            "trend_quality": round(trend_quality),
-            "momentum_quality": round(momentum_quality),
-            "volume_quality": round(volume_quality),
-            "bullish_points": bullish,
-            "bearish_points": bearish,
-            "short_bullish": short_bullish,
-            "short_bearish": short_bearish,
-            "long_bullish": long_bullish,
-            "long_bearish": long_bearish,
-            "short_trend_bullish": short_trend_bullish,
-            "short_trend_bearish": short_trend_bearish,
-            "long_trend_bullish": long_trend_bullish,
-            "long_trend_bearish": long_trend_bearish,
-            "volume_confirmations": volume_confirmations,
-            "short_momentum_bullish": short_momentum_bullish,
-            "short_momentum_bearish": short_momentum_bearish,
-            "long_momentum_bullish": long_momentum_bullish,
-            "long_momentum_bearish": long_momentum_bearish,
-            "momentum_bullish": momentum_bullish,
-            "momentum_bearish": momentum_bearish,
-            "short_neutral": short_neutral,
-            "long_neutral": long_neutral,
-            "trend_conflict": trend_conflict,
-            "momentum_conflict": momentum_conflict,
-            "timeframes_analyzed": len(timeframe_data),
-            "details": details
-        }
 
         if direction == "WAIT":
             explanation.append(
