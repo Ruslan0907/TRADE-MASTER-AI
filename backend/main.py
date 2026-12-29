@@ -1908,6 +1908,236 @@ async def ai_market_analysis(
             "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
+       
+        # MULTI-TIMEFRAME INTELLIGENCE 1.0
+
+        mtf_groups = {
+            "impulse": {
+                "timeframes": ("1m", "3m", "5m", "15m"),
+                "weight": 1.0
+            },
+            "local": {
+                "timeframes": ("30m", "1h"),
+                "weight": 1.25
+            },
+            "context": {
+                "timeframes": ("2h", "4h"),
+                "weight": 1.5
+            },
+            "confirmation": {
+                "timeframes": ("6h", "12h"),
+                "weight": 1.25
+            },
+            "global": {
+                "timeframes": ("1d", "3d", "1w"),
+                "weight": 2.0
+            }
+        }
+
+        mtf_group_details = {}
+
+        mtf_weighted_total = 0.0
+
+        mtf_total_possible_weight = sum(
+            group_config["weight"]
+            for group_config in mtf_groups.values()
+        )
+
+        mtf_missing_timeframes = []
+        mtf_unknown_regime_timeframes = []
+
+        mtf_high_volatility = []
+        mtf_elevated_volatility = []
+        mtf_unknown_volatility = []
+
+        mtf_regime_counts = {
+            "TRENDING_UP": 0,
+            "TRENDING_DOWN": 0,
+            "RANGING": 0,
+            "TRANSITION": 0
+        }
+
+        mtf_loaded_timeframes = 0
+        mtf_valid_timeframes = 0
+
+        for group_name, group_config in mtf_groups.items():
+
+            group_score = 0
+            group_count = 0
+
+            for tf in group_config["timeframes"]:
+
+                tf_data = timeframe_data.get(tf)
+
+                if not isinstance(tf_data, dict):
+                    mtf_missing_timeframes.append(tf)
+                    continue
+
+                mtf_loaded_timeframes += 1
+
+                tf_indicators = tf_data.get("indicators", {})
+
+                if not isinstance(tf_indicators, dict):
+                    mtf_unknown_regime_timeframes.append(tf)
+                    continue
+
+                regime_data = tf_indicators.get(
+                    "market_regime", {}
+                )
+
+                if not isinstance(regime_data, dict):
+                    mtf_unknown_regime_timeframes.append(tf)
+                    continue
+
+                regime = regime_data.get("regime")
+                volatility = regime_data.get("volatility")
+
+                if volatility == "HIGH":
+                    mtf_high_volatility.append(tf)
+
+                elif volatility == "ELEVATED":
+                    mtf_elevated_volatility.append(tf)
+
+                elif volatility == "UNKNOWN":
+                    mtf_unknown_volatility.append(tf)
+
+                if regime not in mtf_regime_counts:
+                    mtf_unknown_regime_timeframes.append(tf)
+                    continue
+
+                mtf_valid_timeframes += 1
+                group_count += 1
+
+                mtf_regime_counts[regime] += 1
+
+                if regime == "TRENDING_UP":
+                    group_score += 1
+
+                elif regime == "TRENDING_DOWN":
+                    group_score -= 1
+
+            expected_count = len(
+                group_config["timeframes"]
+            )
+
+            normalized_group_score = (
+                group_score / group_count
+                if group_count > 0 else None
+            )
+
+            coverage = group_count / expected_count
+
+            effective_weight = (
+                group_config["weight"] * coverage
+            )
+
+            mtf_group_details[group_name] = {
+                "score": (
+                    round(normalized_group_score, 3)
+                    if normalized_group_score is not None
+                    else None
+                ),
+                "available_timeframes": group_count,
+                "expected_timeframes": expected_count,
+                "coverage": round(coverage, 3),
+                "weight": group_config["weight"],
+                "effective_weight": round(
+                    effective_weight, 3
+                )
+            }
+
+            if normalized_group_score is not None:
+                mtf_weighted_total += (
+                    normalized_group_score
+                    * effective_weight
+                )
+
+        mtf_weighted_score = (
+            mtf_weighted_total / mtf_total_possible_weight
+            if mtf_total_possible_weight > 0 else 0
+        )
+
+        if mtf_weighted_score >= 0.20:
+            mtf_direction = "LONG"
+
+        elif mtf_weighted_score <= -0.20:
+            mtf_direction = "SHORT"
+
+        else:
+            mtf_direction = "NEUTRAL"
+
+        impulse_score = mtf_group_details["impulse"]["score"]
+        global_score = mtf_group_details["global"]["score"]
+
+        mtf_trend_conflict = (
+            impulse_score is not None
+            and global_score is not None
+            and (
+                (
+                    impulse_score > 0
+                    and global_score < 0
+                )
+                or
+                (
+                    impulse_score < 0
+                    and global_score > 0
+                )
+            )
+        )
+
+        mtf_warnings = []
+
+        if mtf_trend_conflict:
+            mtf_warnings.append(
+                "Краткосрочный импульс противоречит глобальному тренду"
+            )
+
+        if mtf_high_volatility:
+            mtf_warnings.append(
+                "Обнаружена высокая волатильность"
+            )
+
+        if mtf_elevated_volatility:
+            mtf_warnings.append(
+                "Обнаружена повышенная волатильность"
+            )
+
+        if mtf_missing_timeframes:
+            mtf_warnings.append(
+                "Не все таймфреймы загружены"
+            )
+
+        if mtf_unknown_regime_timeframes:
+            mtf_warnings.append(
+                "Для некоторых таймфреймов режим рынка неизвестен"
+            )
+
+        multi_timeframe_intelligence = {
+            "version": "1.0",
+            "direction": mtf_direction,
+            "weighted_score": round(mtf_weighted_score, 3),
+            "alignment_score": round(
+                abs(mtf_weighted_score) * 100
+            ),
+            "trend_conflict": mtf_trend_conflict,
+            "groups": mtf_group_details,
+            "regime_counts": mtf_regime_counts,
+            "volatility": {
+                "high": mtf_high_volatility,
+                "elevated": mtf_elevated_volatility,
+                "unknown": mtf_unknown_volatility
+            },
+            "timeframes_loaded": mtf_loaded_timeframes,
+            "timeframes_with_valid_regime": mtf_valid_timeframes,
+            "timeframes_missing": mtf_missing_timeframes,
+            "timeframes_unknown_regime": mtf_unknown_regime_timeframes,
+            "warnings": mtf_warnings
+        }
+
+        signals[current_market][
+            "multi_timeframe_intelligence"
+        ] = multi_timeframe_intelligence
+
         
         # RISK DIAGNOSTICS 2.2 — LONG / SHORT TEST
 
