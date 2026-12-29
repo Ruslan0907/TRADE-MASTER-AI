@@ -2019,7 +2019,7 @@ async def ai_market_analysis(
                     stop_quality = (
                         "GOOD"
                         if risk_atr_ratio is not None
-                        and risk_atr_ratio <= 1.5
+                        and risk_atr_ratio <= 1.50000001
                         else "ACCEPTABLE"
                         if risk_atr_ratio is not None
                         and risk_atr_ratio <= 2.0
