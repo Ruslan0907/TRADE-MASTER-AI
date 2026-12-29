@@ -1288,11 +1288,9 @@ async def ai_market_analysis(
                     if (
                         structural_stop is not None
                         and entry_price - structural_stop <= max_stop_distance
+                        and structural_stop > atr_stop_loss
                     ):
-                        stop_loss = min(
-                            atr_stop_loss,
-                            structural_stop
-                        )
+                        stop_loss = structural_stop
                     else:
                         stop_loss = atr_stop_loss
 
@@ -1310,10 +1308,10 @@ async def ai_market_analysis(
                     ]
 
                     if structural_target is not None:
-                        targets = [
-                            min(target, structural_target)
-                            for target in targets
-                        ]
+                        targets[0] = min(
+                            targets[0],
+                            structural_target
+                        )
 
                     take_profit_1 = targets[0]
                     take_profit_2 = targets[1]
@@ -1336,11 +1334,9 @@ async def ai_market_analysis(
                     if (
                         structural_stop is not None
                         and structural_stop - entry_price <= max_stop_distance
+                        and structural_stop < atr_stop_loss
                     ):
-                        stop_loss = max(
-                            atr_stop_loss,
-                            structural_stop
-                        )
+                        stop_loss = structural_stop
                     else:
                         stop_loss = atr_stop_loss
 
@@ -1358,10 +1354,10 @@ async def ai_market_analysis(
                     ]
 
                     if structural_target is not None:
-                        targets = [
-                            max(target, structural_target)
-                            for target in targets
-                        ]
+                        targets[0] = max(
+                            targets[0],
+                            structural_target
+                        )
 
                     take_profit_1 = targets[0]
                     take_profit_2 = targets[1]
@@ -1727,19 +1723,21 @@ async def ai_market_analysis(
                         and abs(
                             diagnostic_entry - diagnostic_structural_stop
                         ) <= diagnostic_max_distance
+                        and (
+                            (
+                                test_direction == "LONG"
+                                and diagnostic_structural_stop > diagnostic_atr_stop
+                            )
+                            or
+                            (
+                                test_direction == "SHORT"
+                                and diagnostic_structural_stop < diagnostic_atr_stop
+                            )
+                        )
                     )
 
                     if structural_stop_eligible:
-                        if test_direction == "LONG":
-                            diagnostic_stop = min(
-                                diagnostic_atr_stop,
-                                diagnostic_structural_stop
-                            )
-                        else:
-                            diagnostic_stop = max(
-                                diagnostic_atr_stop,
-                                diagnostic_structural_stop
-                            )
+                        diagnostic_stop = diagnostic_structural_stop
                     else:
                         diagnostic_stop = diagnostic_atr_stop
 
@@ -1862,6 +1860,7 @@ async def ai_market_analysis(
 
                     diagnostic_warning = any([
                         duplicate_targets,
+                        not targets_ordered,
                         not minimum_rr1_passed,
                         not minimum_rr2_passed,
                         not minimum_rr3_passed,
@@ -1893,9 +1892,16 @@ async def ai_market_analysis(
                         structural_stop_rejection_reason = (
                             "NO_VALID_SWING_LEVEL"
                         )
-                    elif not structural_stop_eligible:
+                    elif (
+                        structural_stop_distance is not None
+                        and structural_stop_distance > diagnostic_max_distance
+                    ):
                         structural_stop_rejection_reason = (
                             "EXCEEDS_2_ATR"
+                        )
+                    elif not structural_stop_eligible:
+                        structural_stop_rejection_reason = (
+                            "STRUCTURAL_STOP_FARTHER_THAN_ATR"
                         )
                     else:
                         structural_stop_rejection_reason = None
@@ -1912,13 +1918,28 @@ async def ai_market_analysis(
                         else diagnostic_swing_resistance
                     )
 
-                    structural_stop_selection_reason = (
-                        "STRUCTURAL_STOP_APPLIED"
-                        if structural_stop_used
-                        else "ATR_STOP_RETAINED_MORE_CONSERVATIVE"
-                        if structural_stop_eligible
-                        else "ATR_FALLBACK"
-                    )
+                    if structural_stop_used:
+                        structural_stop_selection_reason = (
+                            "STRUCTURAL_STOP_APPLIED"
+                        )
+                    elif (
+                        structural_stop_rejection_reason
+                        == "STRUCTURAL_STOP_FARTHER_THAN_ATR"
+                    ):
+                        structural_stop_selection_reason = (
+                            "ATR_STOP_CLOSER_TO_ENTRY"
+                        )
+                    elif (
+                        structural_stop_rejection_reason
+                        == "EXCEEDS_2_ATR"
+                    ):
+                        structural_stop_selection_reason = (
+                            "ATR_FALLBACK_EXCEEDS_STRUCTURAL_LIMIT"
+                        )
+                    else:
+                        structural_stop_selection_reason = (
+                            "ATR_FALLBACK"
+                        )
 
                     if (
                         not diagnostic_passed
@@ -2018,7 +2039,17 @@ async def ai_market_analysis(
                         risk_level == "LOW"
                         and final_trade_score >= 65
                         and entry_quality != "POOR"
-                        and ema_alignment != "MIXED"
+                        and (
+                            (
+                                test_direction == "LONG"
+                                and ema_alignment == "BULLISH"
+                            )
+                            or
+                            (
+                                test_direction == "SHORT"
+                                and ema_alignment == "BEARISH"
+                            )
+                        )
                         and diagnostic_status == "passed"
                         and diagnostic_rr1 is not None
                         and diagnostic_rr1 >= 0.8
@@ -2248,6 +2279,12 @@ async def ai_market_analysis(
                 risk_diagnostics["reason"] = (
                     "Missing or invalid 4h price / ATR data"
                 )
+
+        else:
+            risk_diagnostics["status"] = "unavailable"
+            risk_diagnostics["reason"] = (
+                "Missing 4h diagnostic data"
+            )
 
         signals[current_market]["risk_diagnostics"] = risk_diagnostics
 
