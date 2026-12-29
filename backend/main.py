@@ -1928,6 +1928,8 @@ async def ai_market_analysis(
                     # FINAL TRADE QUALITY 2.9
 
                     final_trade_score = 0
+                    if entry_quality in ("GOOD", "ACCEPTABLE"):
+                        final_trade_score += entry_score * 0.4
 
 
                     if stop_quality == "GOOD":
