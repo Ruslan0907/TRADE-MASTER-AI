@@ -1369,6 +1369,17 @@ async def ai_market_analysis(
                         actual_reward_3 / actual_risk, 2
                     ) if actual_risk > 0 else None
                 }
+                if not all(
+                    level is not None and level > 0
+                    for level in (
+                        entry_price,
+                        stop_loss,
+                        take_profit_1,
+                        take_profit_2,
+                        take_profit_3
+                    )
+                ):
+                    risk = None
 
         signals[current_market] = {
             "direction": direction,
@@ -1825,7 +1836,19 @@ async def ai_market_analysis(
                         else None
                     )
 
+                    stop_positive = (
+                        diagnostic_stop is not None
+                        and diagnostic_stop > 0
+                    )
+
+                    targets_positive = all(
+                        target is not None and target > 0
+                        for target in diagnostic_targets
+                    )
+
                     diagnostic_passed = all([
+                        stop_positive,
+                        targets_positive,
                         stop_correct_side,
                         targets_correct_side,
                         targets_ordered,
@@ -2238,6 +2261,8 @@ async def ai_market_analysis(
                         ) if distance_to_structural_target_pct is not None else None,
 
                         "checks": {
+                            "stop_positive": stop_positive,
+                            "targets_positive": targets_positive,
                             "stop_correct_side": stop_correct_side,
                             "targets_correct_side": targets_correct_side,
                             "targets_ordered": targets_ordered,
@@ -2247,7 +2272,6 @@ async def ai_market_analysis(
                             "minimum_rr2_1_0": minimum_rr2_passed,
                             "minimum_rr3_1_5": minimum_rr3_passed
                         }
-                    }
 
 
             else:
