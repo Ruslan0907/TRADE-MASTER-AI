@@ -591,6 +591,7 @@ async def ai_market_analysis(
 
         return result
 
+   
     def calculate_rsi(values, period=14):
         if len(values) <= period:
             return None
@@ -615,11 +616,18 @@ async def ai_market_analysis(
                 avg_loss * (period - 1) + losses[i]
             ) / period
 
+        if avg_gain == 0 and avg_loss == 0:
+            return 50.0
+
         if avg_loss == 0:
             return 100.0
 
+        if avg_gain == 0:
+            return 0.0
+
         rs = avg_gain / avg_loss
         return round(100 - (100 / (1 + rs)), 2)
+
         
     def calculate_atr(candles, period=14):
         if len(candles) <= period:
