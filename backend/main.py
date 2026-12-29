@@ -1002,7 +1002,7 @@ async def ai_market_analysis(
 
         # VOLATILITY CLASSIFICATION
 
-        if volatility_ratio < 0:
+        if volatility_ratio <= 0:
             volatility = "UNKNOWN"
             volatility_ratio_output = None
             volatility_reason = "Недостаточно данных для оценки волатильности"
