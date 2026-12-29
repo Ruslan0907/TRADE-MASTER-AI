@@ -973,27 +973,58 @@ async def ai_market_analysis(
             "atr_volatility_ratio": atr_volatility_ratio,
             "candles_used": len(validated_candles)
         }
-    # MARKET REGIME DETECTION ENGINE 1.0
+
+    # MARKET REGIME DETECTION ENGINE 2.0
 
     def detect_market_regime(indicators):
 
-        price = indicators.get("price", 0)
+        price = safe_float(indicators.get("price"))
 
         ema = indicators.get("ema", {})
-        ema20 = ema.get("ema20", 0)
-        ema50 = ema.get("ema50", 0)
-        ema200 = ema.get("ema200", 0)
+        ema20 = safe_float(ema.get("ema20"))
+        ema50 = safe_float(ema.get("ema50"))
+        ema200 = safe_float(ema.get("ema200"))
 
         rsi = indicators.get("rsi14")
 
         macd = indicators.get("macd", {})
-        macd_hist = macd.get("histogram", 0)
+        macd_hist = safe_float(macd.get("histogram"))
 
-        volatility_ratio = indicators.get(
+        volatility_raw = indicators.get(
             "atr_volatility_ratio"
         )
 
+        volatility_ratio = (
+            safe_float(volatility_raw, -1)
+            if volatility_raw is not None
+            else -1
+        )
+
+        # VOLATILITY CLASSIFICATION
+
+        if volatility_ratio < 0:
+            volatility = "UNKNOWN"
+            volatility_ratio_output = None
+            volatility_reason = "Недостаточно данных для оценки волатильности"
+
+        elif volatility_ratio >= 1.5:
+            volatility = "HIGH"
+            volatility_ratio_output = volatility_ratio
+            volatility_reason = "Высокая волатильность: ATR14 значительно выше ATR50"
+
+        elif volatility_ratio >= 1.25:
+            volatility = "ELEVATED"
+            volatility_ratio_output = volatility_ratio
+            volatility_reason = "Повышенная волатильность: ATR14 выше ATR50"
+
+        else:
+            volatility = "NORMAL"
+            volatility_ratio_output = volatility_ratio
+            volatility_reason = "Нормальная волатильность"
+
         reasons = []
+
+        # DATA VALIDATION
 
         if (
             price <= 0
@@ -1002,29 +1033,32 @@ async def ai_market_analysis(
             or ema200 <= 0
             or rsi is None
         ):
+            reasons.append("Недостаточно данных для определения режима рынка")
+            reasons.append(volatility_reason)
+
             return {
                 "regime": "TRANSITION",
                 "confidence": 0,
-                "volatility": "UNKNOWN",
-                "reasons": ["Недостаточно данных"]
+                "volatility": volatility,
+                "volatility_ratio": volatility_ratio_output,
+                "reasons": reasons
             }
 
-        if (
-            volatility_ratio is not None
-            and volatility_ratio >= 1.5
-        ):
+        rsi = safe_float(rsi, -1)
+
+        if not 0 <= rsi <= 100:
+            reasons.append("Некорректное значение RSI")
+            reasons.append(volatility_reason)
+
             return {
-                "regime": "HIGH_VOLATILITY",
-                "confidence": min(
-                    95,
-                    round(60 + (volatility_ratio - 1.5) * 40)
-                ),
-                "volatility": "HIGH",
-                "volatility_ratio": volatility_ratio,
-                "reasons": [
-                    "ATR14 значительно выше ATR50"
-                ]
+                "regime": "TRANSITION",
+                "confidence": 0,
+                "volatility": volatility,
+                "volatility_ratio": volatility_ratio_output,
+                "reasons": reasons
             }
+
+        # TREND CONFIRMATION
 
         bullish_conditions = [
             ema20 > ema50,
@@ -1045,89 +1079,111 @@ async def ai_market_analysis(
         bullish_score = sum(bullish_conditions)
         bearish_score = sum(bearish_conditions)
 
+        regime = "TRANSITION"
+        confidence = 50
+
+        # BULLISH TREND
+
         if (
             ema20 > ema50 > ema200
             and price > ema20
             and bullish_score >= 4
         ):
-            reasons.append("EMA подтверждают восходящий тренд")
+            regime = "TRENDING_UP"
+
+            confidence = min(
+                95,
+                55 + bullish_score * 8
+            )
+
+            reasons.append(
+                "EMA подтверждают восходящий тренд"
+            )
 
             if rsi >= 52:
-                reasons.append("RSI поддерживает рост")
+                reasons.append(
+                    "RSI поддерживает рост"
+                )
 
             if macd_hist > 0:
-                reasons.append("MACD подтверждает импульс")
+                reasons.append(
+                    "MACD подтверждает импульс"
+                )
 
-            return {
-                "regime": "TRENDING_UP",
-                "confidence": min(
-                    95, 55 + bullish_score * 8
-                ),
-                "volatility": "NORMAL",
-                "reasons": reasons
-            }
+        # BEARISH TREND
 
-        if (
+        elif (
             ema20 < ema50 < ema200
             and price < ema20
             and bearish_score >= 4
         ):
-            reasons.append("EMA подтверждают нисходящий тренд")
+            regime = "TRENDING_DOWN"
+
+            confidence = min(
+                95,
+                55 + bearish_score * 8
+            )
+
+            reasons.append(
+                "EMA подтверждают нисходящий тренд"
+            )
 
             if rsi <= 48:
-                reasons.append("RSI поддерживает снижение")
+                reasons.append(
+                    "RSI поддерживает снижение"
+                )
 
             if macd_hist < 0:
-                reasons.append("MACD подтверждает импульс")
+                reasons.append(
+                    "MACD подтверждает импульс"
+                )
 
-            return {
-                "regime": "TRENDING_DOWN",
-                "confidence": min(
-                    95, 55 + bearish_score * 8
-                ),
-                "volatility": "NORMAL",
-                "reasons": reasons
-            }
+        # RANGING MARKET
 
-        ema_spread = (
-            (max(ema20, ema50, ema200)
-             - min(ema20, ema50, ema200))
-            / price
-        ) * 100
+        else:
+            ema_spread = (
+                (
+                    max(ema20, ema50, ema200)
+                    - min(ema20, ema50, ema200)
+                ) / price
+            ) * 100
 
-        macd_relative = (
-            abs(macd_hist) / price
-        ) * 100
+            macd_relative = (
+                abs(macd_hist) / price
+            ) * 100
 
-        if (
-            ema_spread <= 0.5
-            and 45 <= rsi <= 55
-            and macd_relative <= 0.05
-        ):
-            return {
-                "regime": "RANGING",
-                "confidence": 85,
-                "volatility": "NORMAL",
-                "reasons": [
+            if (
+                ema_spread <= 0.5
+                and 45 <= rsi <= 55
+                and macd_relative <= 0.05
+            ):
+                regime = "RANGING"
+                confidence = 85
+
+                reasons.extend([
                     "EMA расположены близко друг к другу",
                     "RSI находится в нейтральной зоне",
                     "MACD не показывает сильного импульса"
-                ]
-            }
+                ])
+
+            else:
+                regime = "TRANSITION"
+                confidence = 50
+
+                reasons.append(
+                    "Нет достаточного подтверждения тренда или диапазона"
+                )
+
+        # VOLATILITY IS INDEPENDENT FROM MARKET REGIME
+
+        reasons.append(volatility_reason)
 
         return {
-            "regime": "TRANSITION",
-            "confidence": 50,
-            "volatility": (
-                "ELEVATED"
-                if volatility_ratio is not None
-                and volatility_ratio >= 1.25
-                else "NORMAL"
-            ),
-            "volatility_ratio": volatility_ratio,
-            "reasons": [
-                "Нет достаточного подтверждения тренда или диапазона"
-            ]
+            "regime": regime,
+            "confidence": confidence,
+            "volatility": volatility,
+            "volatility_ratio": volatility_ratio_output,
+            "reasons": reasons
         }
 
     markets_to_check = (
