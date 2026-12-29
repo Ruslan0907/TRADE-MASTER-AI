@@ -1336,7 +1336,7 @@ async def ai_market_analysis(
                 "passed": long_bullish > long_bearish
             },
             {
-                "condition": "Сила сигнала не ниже 65",
+                "condition": f"Сила LONG должна быть не ниже 65 (сейчас {long_strength})",
                 "passed": long_strength >= 65
             },
             {
@@ -1345,7 +1345,7 @@ async def ai_market_analysis(
             }
         ]
 
-        short_entry_checks = [
+                short_entry_checks = [
             {
                 "condition": "Преобладание SHORT на коротких таймфреймах",
                 "passed": short_bearish > short_bullish
@@ -1355,7 +1355,7 @@ async def ai_market_analysis(
                 "passed": long_bearish > long_bullish
             },
             {
-                "condition": "Сила сигнала не ниже 65",
+                "condition": f"Сила SHORT должна быть не ниже 65 (сейчас {short_strength})",
                 "passed": short_strength >= 65
             },
             {
