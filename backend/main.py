@@ -1136,52 +1136,6 @@ async def ai_market_analysis(
             explanation.append(
                 "Импульс на разных таймфреймах направлен в разные стороны."
             )
-         
-        # SIGNAL EXPLANATION ENGINE 2.0
-
-        explanation = []
-
-        if long_timeframes:
-            explanation.append(
-                "LONG поддерживают таймфреймы: "
-                + ", ".join(long_timeframes) + "."
-            )
-
-        if short_timeframes:
-            explanation.append(
-                "SHORT поддерживают таймфреймы: "
-                + ", ".join(short_timeframes) + "."
-            )
-
-        if neutral_timeframes:
-            explanation.append(
-                "Нейтральные таймфреймы: "
-                + ", ".join(neutral_timeframes) + "."
-            )
-
-        if trend_conflict:
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды противоречат друг другу."
-            )
-        elif (
-            short_trend_bullish > short_trend_bearish
-            and long_trend_bullish > long_trend_bearish
-        ):
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды поддерживают рост."
-            )
-        elif (
-            short_trend_bearish > short_trend_bullish
-            and long_trend_bearish > long_trend_bullish
-        ):
-            explanation.append(
-                "Краткосрочный и долгосрочный тренды поддерживают снижение."
-            )
-
-        if momentum_conflict:
-            explanation.append(
-                "Импульс на разных таймфреймах направлен в разные стороны."
-            )
 
         # ENTRY CONDITIONS ENGINE 2.0
 
@@ -1975,7 +1929,6 @@ async def ai_market_analysis(
 
                     final_trade_score = 0
 
-                    final_trade_score += entry_score * 0.4
 
                     if stop_quality == "GOOD":
                         final_trade_score += 20
@@ -2046,7 +1999,7 @@ async def ai_market_analysis(
                     elif (
                         risk_level == "LOW"
                         and final_trade_score >= 65
-                        and entry_quality != "POOR"
+                        and entry_quality in ("GOOD", "ACCEPTABLE")
                         and (
                             (
                                 test_direction == "LONG"
@@ -2102,10 +2055,6 @@ async def ai_market_analysis(
                     elif entry_quality == "ACCEPTABLE":
                         risk_explanation.append(
                             "Entry quality is acceptable"
-                        )
-                    else:
-                        risk_explanation.append(
-                            "Good entry quality"
                         )
 
                     if ema_alignment == "MIXED":
@@ -2294,9 +2243,13 @@ async def ai_market_analysis(
                 "Missing 4h diagnostic data"
             )
 
+        if risk_diagnostics["directions"]:
+            risk_diagnostics["status"] = "available"
+
         signals[current_market]["risk_diagnostics"] = risk_diagnostics
 
         # RISK OUTPUT — LONG / SHORT 2.8
+
 
         risk_directions = risk_diagnostics.get("directions") or {}
 
