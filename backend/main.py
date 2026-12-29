@@ -1626,6 +1626,10 @@ async def ai_market_analysis(
                             entry_quality = "ACCEPTABLE"
                         else:
                             entry_quality = "POOR"
+                    if entry_quality == "POOR":
+                        entry_grade_label = "POOR ENTRY"
+                    elif entry_quality == "UNAVAILABLE":
+                        entry_grade_label = "UNAVAILABLE"   
 
                     diagnostic_stop_distance = diagnostic_atr * 1.5
                     diagnostic_max_distance = diagnostic_atr * 2.0
