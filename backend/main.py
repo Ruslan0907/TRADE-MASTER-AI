@@ -2123,7 +2123,7 @@ async def ai_market_analysis(
             "long_neutral": long_neutral,
             "trend_conflict": trend_conflict,
             "momentum_conflict": momentum_conflict,
-            "timeframes_analyzed": len(processed_timeframes),
+            "timeframes_analyzed": len(timeframe_data),
             "details": details
         }
        
