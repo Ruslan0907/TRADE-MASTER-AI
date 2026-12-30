@@ -2770,6 +2770,16 @@ async def ai_market_analysis(
                     diagnostic_risk = abs(
                         diagnostic_entry - diagnostic_stop
                     )
+                    stop_within_limit = (
+                        diagnostic_risk <= diagnostic_max_distance
+                    )
+
+                    targets_correct_side = all(
+                        target > diagnostic_entry
+                        if test_direction == "LONG"
+                        else target < diagnostic_entry
+                        for target in diagnostic_targets
+                    )
 
                     diagnostic_rewards = [
                         abs(target - diagnostic_entry)
@@ -2782,7 +2792,7 @@ async def ai_market_analysis(
                         else diagnostic_stop > diagnostic_entry
                     )
 
-                                    targets_ordered = (
+                    targets_ordered = (
                         diagnostic_targets[0]
                         < diagnostic_targets[1]
                         < diagnostic_targets[2]
@@ -2790,7 +2800,6 @@ async def ai_market_analysis(
                         else diagnostic_targets[0]
                         > diagnostic_targets[1]
                         > diagnostic_targets[2]
-                    )
                     )
 
                     duplicate_targets = (
