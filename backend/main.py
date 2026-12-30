@@ -2791,7 +2791,8 @@ async def ai_market_analysis(
                         final_trade_grade = "F"
                         final_trade_label = "VERY WEAK"
 
-                    # TRADE DECISION ENGINE 2.9
+                  
+                    # TRADE DECISION ENGINE 3.0
 
                     trade_decision = "CAUTION"
                     trade_decision_reasons = []
@@ -2802,15 +2803,21 @@ async def ai_market_analysis(
                             "Critical risk validation failed"
                         )
 
-                    elif (
-                        risk_level == "HIGH"
-                        or final_trade_score < 35
-                        or entry_quality == "POOR"
-                    ):
+                    elif risk_level == "HIGH":
                         trade_decision = "REJECTED"
                         trade_decision_reasons.append(
-                            "Trade quality below minimum requirements"
+                            "High risk level"
                         )
+
+                    elif (
+                        entry_quality == "POOR"
+                        or final_trade_score < 35
+                    ):
+                        trade_decision = "CAUTION"
+                        trade_decision_reasons.append(
+                            "Poor entry quality or low trade score — additional confirmation required"
+                        )
+
                     elif (
                         risk_level == "LOW"
                         and final_trade_score >= 65
@@ -2840,6 +2847,7 @@ async def ai_market_analysis(
                         trade_decision_reasons.append(
                             "Trade quality or reward-risk conditions require caution"
                         )
+
 
                     # RISK EXPLANATION 3.0
 
