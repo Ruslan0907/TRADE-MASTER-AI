@@ -1691,6 +1691,12 @@ async def ai_market_analysis(
         # SIGNAL EXPLANATION ENGINE 2.0
 
         explanation = []
+        if direction_conflict:
+            explanation.append(
+                "Конфликт направлений: долгосрочный баланс "
+                "и общее направление рынка противоречат друг другу. "
+                "Вход заблокирован до устранения конфликта."
+            )
 
         if long_timeframes:
             explanation.append(
@@ -1742,7 +1748,10 @@ async def ai_market_analysis(
             },
             {
                 "condition": "Преобладание LONG на длинных таймфреймах",
-                "passed": long_bullish > long_bearish
+                "passed": (
+                    long_bullish > long_bearish
+                    and not direction_conflict
+                )
             },
             {
                 "condition": f"Сила LONG должна быть не ниже 65 (сейчас {long_strength})",
@@ -1761,7 +1770,10 @@ async def ai_market_analysis(
             },
             {
                 "condition": "Преобладание SHORT на длинных таймфреймах",
-                "passed": long_bearish > long_bullish
+                "passed": (
+                    long_bearish > long_bullish
+                    and not direction_conflict
+                )
             },
             {
                 "condition": f"Сила SHORT должна быть не ниже 65 (сейчас {short_strength})",
