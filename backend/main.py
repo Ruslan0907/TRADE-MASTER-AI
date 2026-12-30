@@ -3081,12 +3081,12 @@ async def ai_market_analysis(
                         else:
                             trade_decision = "CAUTION"
 
-                            if critical_validation_status == "UNAVAILABLE":
+                            if risk_level == "UNAVAILABLE":
                                 trade_decision_reasons.append(
-                                    "Critical validation unavailable"
+                                    "Risk level unavailable"
                                 )
 
-                            if risk_level != "LOW":
+                            if risk_level not in ("LOW", "UNAVAILABLE"):
                                 trade_decision_reasons.append(
                                     "Risk level is not LOW"
                                 )
