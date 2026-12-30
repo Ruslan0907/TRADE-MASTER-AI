@@ -2843,6 +2843,7 @@ async def ai_market_analysis(
                         final_trade_grade = "F"
                         final_trade_label = "VERY WEAK"
                         
+                   
                     # TRADE DECISION ENGINE 3.0
                     # MTF Confirmation + Independent Risk Validation
 
@@ -2889,6 +2890,7 @@ async def ai_market_analysis(
                             and final_trade_score >= 65
                             and ema_confirmed
                             and mtf_confirmed
+                            and not mtf_high_volatility
                         ):
                             trade_decision = "APPROVED"
                             trade_decision_reasons.append(
@@ -2945,6 +2947,12 @@ async def ai_market_analysis(
                                 trade_decision_reasons.append(
                                     "Insufficient valid MTF timeframes"
                                 )
+
+                            if mtf_high_volatility:
+                                trade_decision_reasons.append(
+                                    "High volatility detected — approval blocked"
+                                )
+
                   
 
                     # RISK EXPLANATION 3.0
@@ -2964,9 +2972,13 @@ async def ai_market_analysis(
                         risk_explanation.append(
                             "Medium risk level"
                         )
-                    else:
+                    elif risk_level == "LOW":
                         risk_explanation.append(
                             "Low risk level"
+                        )
+                    else:
+                        risk_explanation.append(
+                            "Risk level unavailable"
                         )
 
                     if entry_quality == "POOR":
