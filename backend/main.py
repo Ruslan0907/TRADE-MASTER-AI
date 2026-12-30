@@ -2716,20 +2716,73 @@ async def ai_market_analysis(
                             "ATR_FALLBACK"
                         )
 
-                    if (
-                        not diagnostic_passed
-                        or stop_quality == "POOR"
+                    # RISK CLASSIFICATION 2.3
+                    # Independent critical validation and stop risk
+
+                    critical_validation_passed = all([
+                        stop_positive,
+                        targets_positive,
+                        stop_correct_side,
+                        targets_correct_side,
+                        targets_ordered,
+                        diagnostic_risk > 0
+                    ])
+
+                    if critical_validation_passed:
+                        critical_validation_status = "PASS"
+                    else:
+                        critical_validation_status = "FAIL"
+
+                    if not critical_validation_passed:
+                        risk_level = "HIGH"
+                    elif (
+                        risk_atr_ratio is None
+                        or risk_atr_ratio != risk_atr_ratio
+                        or risk_atr_ratio in (
+                            float("inf"),
+                            float("-inf")
+                        )
                     ):
+                        risk_level = "UNAVAILABLE"
+                    elif risk_atr_ratio <= 1.50000001:
+                        risk_level = "LOW"
+                    elif risk_atr_ratio <= 2.0:
+                        risk_level = "MEDIUM"
+                    else:
                         risk_level = "HIGH"
 
-                    elif (
-                        diagnostic_warning
-                        or stop_quality == "ACCEPTABLE"
+                    risk_level_basis = "STOP_DISTANCE_ATR"
+
+                    # REWARD / RISK STATUS 1.0
+
+                    if (
+                        diagnostic_rr1 is None
+                        or diagnostic_rr2 is None
+                        or diagnostic_rr3 is None
                     ):
-                        risk_level = "MEDIUM"
+                        reward_risk_status = "UNAVAILABLE"
+
+                    elif duplicate_targets:
+                        reward_risk_status = "WEAK"
+
+                    elif (
+                        diagnostic_rr1 >= 0.8
+                        and diagnostic_rr2 >= 1.0
+                        and diagnostic_rr3 >= 1.5
+                    ):
+                        reward_risk_status = "PASS"
+
+                    elif (
+                        diagnostic_rr1 >= 0.5
+                        and diagnostic_rr2 >= 1.0
+                        and diagnostic_rr3 >= 1.5
+                    ):
+                        reward_risk_status = "CAUTION"
 
                     else:
-                        risk_level = "LOW"
+                        reward_risk_status = "WEAK"
+
+                    # LEGACY DIAGNOSTIC STATUS — PRESERVED
 
                     if not diagnostic_passed:
                         diagnostic_status = "failed"
@@ -2938,7 +2991,10 @@ async def ai_market_analysis(
                     risk_diagnostics["directions"][test_direction] = {
                         "status": diagnostic_status,
 
+                        "critical_validation_status": critical_validation_status,
                         "risk_level": risk_level,
+                        "risk_level_basis": risk_level_basis,
+                        "reward_risk_status": reward_risk_status,
 
                         "trade_decision": trade_decision,
                         "trade_decision_reasons": trade_decision_reasons,
