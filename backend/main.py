@@ -1043,66 +1043,125 @@ async def ai_market_analysis(
             "candles_used": len(validated_candles)
         }
 
+     
     # MARKET REGIME DETECTION ENGINE 2.0
 
     def detect_market_regime(indicators):
 
-        price = safe_float(indicators.get("price"))
+        reasons = []
 
-        ema = indicators.get("ema", {})
-        ema20 = safe_float(ema.get("ema20"))
-        ema50 = safe_float(ema.get("ema50"))
-        ema200 = safe_float(ema.get("ema200"))
+        # INPUT VALIDATION
 
-        rsi = indicators.get("rsi14")
+        if not isinstance(indicators, dict):
+            return {
+                "regime": "TRANSITION",
+                "confidence": 0,
+                "volatility": "UNKNOWN",
+                "volatility_ratio": None,
+                "reasons": [
+                    "Некорректная структура индикаторов",
+                    "Недостаточно данных для оценки волатильности"
+                ]
+            }
 
-        macd = indicators.get("macd", {})
-        macd_hist = safe_float(macd.get("histogram"))
+        ema = indicators.get("ema")
+
+        if not isinstance(ema, dict):
+            ema = {}
+
+        macd = indicators.get("macd")
+
+        if not isinstance(macd, dict):
+            macd = {}
+
+        price = safe_float(
+            indicators.get("price"),
+            default=None
+        )
+
+        ema20 = safe_float(
+            ema.get("ema20"),
+            default=None
+        )
+
+        ema50 = safe_float(
+            ema.get("ema50"),
+            default=None
+        )
+
+        ema200 = safe_float(
+            ema.get("ema200"),
+            default=None
+        )
+
+        rsi = safe_float(
+            indicators.get("rsi14"),
+            default=None
+        )
+
+        macd_hist = safe_float(
+            macd.get("histogram"),
+            default=None
+        )
+
+        # VOLATILITY CLASSIFICATION
 
         volatility_raw = indicators.get(
             "atr_volatility_ratio"
         )
 
         volatility_ratio = (
-            safe_float(volatility_raw, -1)
+            safe_float(volatility_raw, default=None)
             if volatility_raw is not None
-            else -1
+            else None
         )
 
-        # VOLATILITY CLASSIFICATION
-
-        if volatility_ratio <= 0:
+        if (
+            volatility_ratio is None
+            or volatility_ratio <= 0
+        ):
             volatility = "UNKNOWN"
             volatility_ratio_output = None
-            volatility_reason = "Недостаточно данных для оценки волатильности"
+            volatility_reason = (
+                "Недостаточно данных для оценки волатильности"
+            )
 
         elif volatility_ratio >= 1.5:
             volatility = "HIGH"
             volatility_ratio_output = volatility_ratio
-            volatility_reason = "Высокая волатильность: ATR14 значительно выше ATR50"
+            volatility_reason = (
+                "Высокая волатильность: ATR14 значительно выше ATR50"
+            )
 
         elif volatility_ratio >= 1.25:
             volatility = "ELEVATED"
             volatility_ratio_output = volatility_ratio
-            volatility_reason = "Повышенная волатильность: ATR14 выше ATR50"
+            volatility_reason = (
+                "Повышенная волатильность: ATR14 выше ATR50"
+            )
 
         else:
             volatility = "NORMAL"
             volatility_ratio_output = volatility_ratio
             volatility_reason = "Нормальная волатильность"
 
-        reasons = []
-
         # DATA VALIDATION
 
         if (
-            price <= 0
+            price is None
+            or price <= 0
+            or ema20 is None
             or ema20 <= 0
+            or ema50 is None
             or ema50 <= 0
+            or ema200 is None
             or ema200 <= 0
             or rsi is None
+            or macd_hist is None
         ):
-            reasons.append("Недостаточно данных для определения режима рынка")
+            reasons.append(
+                "Недостаточно корректных данных для определения режима рынка"
+            )
             reasons.append(volatility_reason)
 
             return {
@@ -1113,10 +1172,10 @@ async def ai_market_analysis(
                 "reasons": reasons
             }
 
-        rsi = safe_float(rsi, -1)
-
         if not 0 <= rsi <= 100:
-            reasons.append("Некорректное значение RSI")
+            reasons.append(
+                "Некорректное значение RSI"
+            )
             reasons.append(volatility_reason)
 
             return {
@@ -1246,7 +1305,6 @@ async def ai_market_analysis(
         # VOLATILITY IS INDEPENDENT FROM MARKET REGIME
 
         reasons.append(volatility_reason)
-
         return {
             "regime": regime,
             "confidence": confidence,
@@ -2061,13 +2119,17 @@ async def ai_market_analysis(
                 regime = regime_data.get("regime")
                 volatility = regime_data.get("volatility")
 
+                volatility = (
+                    str(volatility).upper()
+                    if volatility is not None
+                    else "UNKNOWN"
+                )
+
                 if volatility == "HIGH":
                     mtf_high_volatility.append(tf)
-
                 elif volatility == "ELEVATED":
                     mtf_elevated_volatility.append(tf)
-
-                elif volatility == "UNKNOWN":
+                elif volatility not in ("LOW", "NORMAL"):
                     mtf_unknown_volatility.append(tf)
 
                 if regime not in mtf_regime_counts:
@@ -2294,26 +2356,48 @@ async def ai_market_analysis(
 
         diagnostic_data = timeframe_data.get("4h")
 
-        if diagnostic_data:
+        if isinstance(diagnostic_data, dict):
             diagnostic_indicators = diagnostic_data.get(
                 "indicators", {}
             )
 
-            diagnostic_entry = current_market_prices.get(current_market)
-            diagnostic_atr = diagnostic_indicators.get("atr14")
+            if not isinstance(diagnostic_indicators, dict):
+                diagnostic_indicators = {}
+
             diagnostic_ema = diagnostic_indicators.get("ema", {})
 
-            diagnostic_ema20 = diagnostic_ema.get("ema20")
-            diagnostic_ema50 = diagnostic_ema.get("ema50")
-            diagnostic_support = diagnostic_indicators.get("support")
-            diagnostic_resistance = diagnostic_indicators.get(
-                "resistance"
+            if not isinstance(diagnostic_ema, dict):
+                diagnostic_ema = {}
+
+            diagnostic_entry = safe_float(
+                current_market_prices.get(current_market),
+                default=None
             )
-            diagnostic_swing_support = diagnostic_indicators.get(
-                "swing_support"
+            diagnostic_atr = safe_float(
+                diagnostic_indicators.get("atr14"),
+                default=None
             )
-            diagnostic_swing_resistance = diagnostic_indicators.get(
-                "swing_resistance"
+
+            diagnostic_ema20 = safe_float(
+                diagnostic_ema.get("ema20"),
+                default=None
+            )
+            diagnostic_ema50 = safe_float(
+                diagnostic_ema.get("ema50"),
+                default=None
+            )
+            diagnostic_ema200 = safe_float(
+                diagnostic_ema.get("ema200"),
+                default=None
+            )
+            
+            diagnostic_swing_support = safe_float(
+                diagnostic_indicators.get("swing_support"),
+                default=None
+            )
+            diagnostic_swing_resistance = safe_float(
+                diagnostic_indicators.get("swing_resistance"),
+                default=None
             )
 
             if (
@@ -2332,11 +2416,8 @@ async def ai_market_analysis(
                     if (
                         diagnostic_ema20 is not None
                         and diagnostic_ema50 is not None
-                        and diagnostic_indicators.get("ema", {}).get("ema200") is not None
+                        and diagnostic_ema200 is not None
                     ):
-                        diagnostic_ema200 = diagnostic_indicators.get(
-                            "ema", {}
-                        ).get("ema200")
 
                         if test_direction == "LONG":
                             if (
@@ -2492,10 +2573,15 @@ async def ai_market_analysis(
                             entry_quality = "ACCEPTABLE"
                         else:
                             entry_quality = "POOR"
-                    if entry_quality == "POOR":
-                        entry_grade_label = "POOR ENTRY"
-                    elif entry_quality == "UNAVAILABLE":
-                        entry_grade_label = "UNAVAILABLE"   
+                    entry_quality_label = {
+                        "GOOD": "GOOD ENTRY",
+                        "ACCEPTABLE": "ACCEPTABLE ENTRY",
+                        "POOR": "POOR ENTRY",
+                        "UNAVAILABLE": "UNAVAILABLE"
+                    }.get(
+                        entry_quality,
+                        "UNAVAILABLE"
+                    ) 
 
                     diagnostic_stop_distance = diagnostic_atr * 1.5
                     diagnostic_max_distance = diagnostic_atr * 2.0
@@ -2796,7 +2882,7 @@ async def ai_market_analysis(
                         targets_ordered,
                         diagnostic_risk > 0
                     ])
-
+                                        
                     if critical_validation_passed:
                         critical_validation_status = "PASS"
                     else:
@@ -2804,8 +2890,10 @@ async def ai_market_analysis(
 
                     if not critical_validation_passed:
                         risk_level = "HIGH"
+                        risk_level_basis = "CRITICAL_VALIDATION_FAILURE"
+
                     elif (
-                        risk_atr_ratio is None
+                        not isinstance(risk_atr_ratio, (int, float))
                         or risk_atr_ratio != risk_atr_ratio
                         or risk_atr_ratio in (
                             float("inf"),
@@ -2813,14 +2901,19 @@ async def ai_market_analysis(
                         )
                     ):
                         risk_level = "UNAVAILABLE"
+                        risk_level_basis = "UNAVAILABLE"
+
                     elif risk_atr_ratio <= 1.50000001:
                         risk_level = "LOW"
+                        risk_level_basis = "STOP_DISTANCE_ATR"
+
                     elif risk_atr_ratio <= 2.0:
                         risk_level = "MEDIUM"
+                        risk_level_basis = "STOP_DISTANCE_ATR"
+
                     else:
                         risk_level = "HIGH"
-
-                    risk_level_basis = "STOP_DISTANCE_ATR"
+                        risk_level_basis = "STOP_DISTANCE_ATR"
 
                     # REWARD / RISK STATUS 1.0
 
@@ -2883,7 +2976,7 @@ async def ai_market_analysis(
                         elif diagnostic_rr3_score >= 1.0:
                             final_trade_score += 10
 
-                    if diagnostic_passed:
+                    if critical_validation_passed:
                         final_trade_score += 10
 
                     if entry_quality == "POOR":
@@ -2960,6 +3053,7 @@ async def ai_market_analysis(
                             and ema_confirmed
                             and mtf_confirmed
                             and not mtf_high_volatility
+                            and not mtf_unknown_volatility
                         ):
                             trade_decision = "APPROVED"
                             trade_decision_reasons.append(
@@ -3028,7 +3122,7 @@ async def ai_market_analysis(
 
                     risk_explanation = []
 
-                    if diagnostic_status == "failed":
+                    if critical_validation_status == "FAIL":
                         risk_explanation.append(
                             "Critical risk checks failed"
                         )
@@ -3152,9 +3246,8 @@ async def ai_market_analysis(
                         ),
                         
                         "entry_quality": entry_quality,
+                        "entry_quality_label": entry_quality_label,
                         "entry_warning": entry_warning,
-
-                        "ema_alignment": ema_alignment,
 
                         "ema20_distance_pct": round(
                             ema20_distance_pct, 3
