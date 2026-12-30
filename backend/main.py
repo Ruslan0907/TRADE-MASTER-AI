@@ -2377,6 +2377,16 @@ async def ai_market_analysis(
                 diagnostic_indicators.get("atr14"),
                 default=None
             )
+                        
+            diagnostic_support = safe_float(
+                diagnostic_indicators.get("support"),
+                default=None
+            )
+
+            diagnostic_resistance = safe_float(
+                diagnostic_indicators.get("resistance"),
+                default=None
+            )
 
             diagnostic_ema20 = safe_float(
                 diagnostic_ema.get("ema20"),
@@ -2390,11 +2400,12 @@ async def ai_market_analysis(
                 diagnostic_ema.get("ema200"),
                 default=None
             )
-            
+    
             diagnostic_swing_support = safe_float(
                 diagnostic_indicators.get("swing_support"),
                 default=None
             )
+
             diagnostic_swing_resistance = safe_float(
                 diagnostic_indicators.get("swing_resistance"),
                 default=None
@@ -2599,9 +2610,6 @@ async def ai_market_analysis(
                     ]
 
                     if test_direction == "LONG":
-                        diagnostic_swing_support = diagnostic_indicators.get(
-                            "swing_support"
-                        )
 
                         diagnostic_structural_stop = (
                             diagnostic_swing_support - diagnostic_buffer
@@ -2618,9 +2626,6 @@ async def ai_market_analysis(
                         )
 
                     else:
-                        diagnostic_swing_resistance = diagnostic_indicators.get(
-                            "swing_resistance"
-                        )
 
                         diagnostic_structural_stop = (
                             diagnostic_swing_resistance + diagnostic_buffer
