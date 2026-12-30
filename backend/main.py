@@ -2842,14 +2842,14 @@ async def ai_market_analysis(
                     else:
                         final_trade_grade = "F"
                         final_trade_label = "VERY WEAK"
-
-                  
+                        
                     # TRADE DECISION ENGINE 3.0
+                    # MTF Confirmation + Independent Risk Validation
 
                     trade_decision = "CAUTION"
                     trade_decision_reasons = []
 
-                    if not diagnostic_passed:
+                    if critical_validation_status == "FAIL":
                         trade_decision = "REJECTED"
                         trade_decision_reasons.append(
                             "Critical risk validation failed"
@@ -2861,20 +2861,15 @@ async def ai_market_analysis(
                             "High risk level"
                         )
 
-                    elif (
-                        entry_quality == "POOR"
-                        or final_trade_score < 35
-                    ):
-                        trade_decision = "CAUTION"
-                        trade_decision_reasons.append(
-                            "Poor entry quality or low trade score — additional confirmation required"
+                    else:
+                        mtf_confirmed = (
+                            mtf_direction == test_direction
+                            and not mtf_trend_conflict
+                            and isinstance(mtf_valid_timeframes, int)
+                            and mtf_valid_timeframes >= 10
                         )
 
-                    elif (
-                        risk_level == "LOW"
-                        and final_trade_score >= 65
-                        and entry_quality in ("GOOD", "ACCEPTABLE")
-                        and (
+                        ema_confirmed = (
                             (
                                 test_direction == "LONG"
                                 and ema_alignment == "BULLISH"
@@ -2885,21 +2880,72 @@ async def ai_market_analysis(
                                 and ema_alignment == "BEARISH"
                             )
                         )
-                        and diagnostic_status == "passed"
-                        and diagnostic_rr1 is not None
-                        and diagnostic_rr1 >= 0.8
-                    ):
-                        trade_decision = "APPROVED"
-                        trade_decision_reasons.append(
-                            "All technical and reward-risk conditions satisfied"
-                        )
 
-                    else:
-                        trade_decision = "CAUTION"
-                        trade_decision_reasons.append(
-                            "Trade quality or reward-risk conditions require caution"
-                        )
+                        if (
+                            critical_validation_status == "PASS"
+                            and risk_level == "LOW"
+                            and reward_risk_status == "PASS"
+                            and entry_quality in ("GOOD", "ACCEPTABLE")
+                            and final_trade_score >= 65
+                            and ema_confirmed
+                            and mtf_confirmed
+                        ):
+                            trade_decision = "APPROVED"
+                            trade_decision_reasons.append(
+                                "All technical, risk, reward-risk and MTF conditions satisfied"
+                            )
 
+                        else:
+                            trade_decision = "CAUTION"
+
+                            if critical_validation_status == "UNAVAILABLE":
+                                trade_decision_reasons.append(
+                                    "Critical validation unavailable"
+                                )
+
+                            if risk_level != "LOW":
+                                trade_decision_reasons.append(
+                                    "Risk level is not LOW"
+                                )
+
+                            if reward_risk_status != "PASS":
+                                trade_decision_reasons.append(
+                                    "Reward-risk conditions not fully satisfied"
+                                )
+
+                            if entry_quality not in ("GOOD", "ACCEPTABLE"):
+                                trade_decision_reasons.append(
+                                    "Entry quality requires additional confirmation"
+                                )
+
+                            if final_trade_score < 65:
+                                trade_decision_reasons.append(
+                                    "Trade score below approval threshold"
+                                )
+
+                            if not ema_confirmed:
+                                trade_decision_reasons.append(
+                                    "EMA direction is not confirmed"
+                                )
+
+                            if mtf_direction != test_direction:
+                                trade_decision_reasons.append(
+                                    "MTF direction does not match trade direction"
+                                )
+
+                            if mtf_trend_conflict:
+                                trade_decision_reasons.append(
+                                    "MTF trend conflict detected"
+                                )
+
+                            if (
+                                not isinstance(mtf_valid_timeframes, int)
+                                or mtf_valid_timeframes < 10
+                            ):
+                                trade_decision_reasons.append(
+                                    "Insufficient valid MTF timeframes"
+                                )
+                  
 
                     # RISK EXPLANATION 3.0
 
