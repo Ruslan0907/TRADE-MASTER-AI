@@ -3121,6 +3121,11 @@ async def ai_market_analysis(
                                     "MTF trend conflict detected"
                                 )
 
+                            if mtf_unknown_volatility:
+                                trade_decision_reasons.append(
+                                    "Unknown MTF volatility detected"
+                                )
+
                             if (
                                 not isinstance(mtf_valid_timeframes, int)
                                 or mtf_valid_timeframes < 10
