@@ -357,50 +357,80 @@ async def test_candles():
 # OKX TICKERS / SCANNER HELPERS
 # ==========================================
 
+
 async def get_okx_tickers(inst_type):
     params = {"instType": inst_type}
 
     async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.get(OKX_TICKERS_URL, params=params)
+        response = await client.get(
+            OKX_TICKERS_URL,
+            params=params
+        )
         response.raise_for_status()
         payload = response.json()
 
-    if payload.get("code") != "0":
+    if not isinstance(payload, dict):
         raise ValueError(
-            f"OKX {inst_type} ticker error: {payload.get('msg', 'unknown error')}"
+            f"Invalid OKX {inst_type} response format"
         )
 
-    data = payload.get("data", [])
+    if payload.get("code") != "0":
+        raise ValueError(
+            f"OKX {inst_type} ticker error: "
+            f"{payload.get('msg', 'unknown error')}"
+        )
+
+    data = payload.get("data")
+
     if not isinstance(data, list):
-        raise ValueError(f"Invalid OKX {inst_type} ticker response")
+        raise ValueError(
+            f"Invalid OKX {inst_type} ticker data"
+        )
 
     return data
 
 
 def safe_float(value, default=0.0):
+    import math
+
     try:
         number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
+
+        if not math.isfinite(number):
             return default
+
         return number
-    except (TypeError, ValueError):
+
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
 def build_coin_map(coins):
     """
     Build a unique CoinGecko symbol map.
-    If the same symbol belongs to different CoinGecko IDs in TOP N,
-    mark it ambiguous and do not match it to OKX.
+    Ignore malformed entries.
     """
+
+    if not isinstance(coins, list):
+        raise ValueError("Invalid CoinGecko coins format")
+
     grouped = {}
 
     for coin in coins:
-        symbol = str(coin.get("symbol", "")).upper().strip()
-        coin_id = str(coin.get("id", "")).strip()
+        if not isinstance(coin, dict):
+            continue
+
+        symbol = str(
+            coin.get("symbol", "")
+        ).upper().strip()
+
+        coin_id = str(
+            coin.get("id", "")
+        ).strip()
 
         if not symbol or not coin_id:
             continue
+
         if symbol in STABLECOINS:
             continue
 
@@ -419,38 +449,76 @@ def build_coin_map(coins):
     return unique, sorted(ambiguous)
 
 
-def parse_okx_ticker(ticker, market, coin_map, min_volume_usdt):
-    inst_id = str(ticker.get("instId", "")).upper()
+def parse_okx_ticker(
+    ticker,
+    market,
+    coin_map,
+    min_volume_usdt
+):
+    import math
+
+    if not isinstance(ticker, dict):
+        return None
+
+    if not isinstance(coin_map, dict):
+        return None
+
+    inst_id = str(
+        ticker.get("instId", "")
+    ).upper().strip()
+
     last = safe_float(ticker.get("last"))
     open_24h = safe_float(ticker.get("open24h"))
-    vol_ccy_24h = safe_float(ticker.get("volCcy24h"))
+    vol_ccy_24h = safe_float(
+        ticker.get("volCcy24h")
+    )
 
     if market == "spot":
         suffix = "-USDT"
+
         if not inst_id.endswith(suffix):
             return None
+
         base_symbol = inst_id[:-len(suffix)]
         volume_usdt = vol_ccy_24h
-    else:
+
+    elif market == "swap":
         suffix = "-USDT-SWAP"
+
         if not inst_id.endswith(suffix):
             return None
+
         base_symbol = inst_id[:-len(suffix)]
         volume_usdt = vol_ccy_24h * last
+
+    else:
+        return None
+
+    if not math.isfinite(volume_usdt):
+        return None
 
     if not base_symbol or base_symbol in STABLECOINS:
         return None
 
     coin = coin_map.get(base_symbol)
-    if coin is None:
+
+    if not isinstance(coin, dict):
         return None
 
-    if last <= 0 or vol_ccy_24h <= 0 or volume_usdt < min_volume_usdt:
+    if (
+        last <= 0
+        or vol_ccy_24h <= 0
+        or volume_usdt < min_volume_usdt
+    ):
         return None
 
     change = 0.0
+
     if open_24h > 0:
         change = ((last - open_24h) / open_24h) * 100
+
+        if not math.isfinite(change):
+            return None
 
     return {
         "name": coin.get("name", base_symbol),
@@ -464,6 +532,7 @@ def parse_okx_ticker(ticker, market, coin_map, min_volume_usdt):
         "change_24h_percent": round(change, 4),
         "volume_24h_usdt": round(volume_usdt, 2)
     }
+
 
 
 # ==========================================
