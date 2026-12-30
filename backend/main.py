@@ -1625,7 +1625,7 @@ async def ai_market_analysis(
 
         short_strength = round(
             bearish / total * 100
-        ) if total else 0
+        )if total else 0
 
       
         # SIGNAL QUALITY ENGINE 2.1
@@ -1668,14 +1668,25 @@ async def ai_market_analysis(
             0, min(100, signal_quality)
         )
 
-
         direction = "WAIT"
 
         if long_bullish > long_bearish:
             direction = "LONG"
-
         elif long_bearish > long_bullish:
             direction = "SHORT"
+
+        market_direction = "WAIT"
+
+        if bullish > bearish:
+            market_direction = "LONG"
+        elif bearish > bullish:
+            market_direction = "SHORT"
+
+        direction_conflict = (
+            market_direction != "WAIT"
+            and direction != "WAIT"
+            and market_direction != direction
+        )
 
         # SIGNAL EXPLANATION ENGINE 2.0
 
@@ -1981,6 +1992,8 @@ async def ai_market_analysis(
 
         signals[current_market] = {
             "direction": direction,
+            "market_direction": market_direction,
+            "direction_conflict": direction_conflict,
             "risk": risk,
             "strength": strength,
             "long_strength": long_strength,
