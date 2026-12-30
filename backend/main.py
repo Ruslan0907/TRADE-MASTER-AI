@@ -1841,15 +1841,46 @@ async def ai_market_analysis(
 
         risk_data = timeframe_data.get("4h")
 
-        if direction in ("LONG", "SHORT") and risk_data:
-            risk_indicators = risk_data.get("indicators", {})
+        if (
+            direction in ("LONG", "SHORT")
+            and isinstance(risk_data, dict)
+        ):
+            risk_indicators = risk_data.get(
+                "indicators", {}
+            )
 
-            entry_price = current_market_prices.get(current_market)
-            atr = risk_indicators.get("atr14")
-            support = risk_indicators.get("support")
-            resistance = risk_indicators.get("resistance")
-            swing_support = risk_indicators.get("swing_support")
-            swing_resistance = risk_indicators.get("swing_resistance")
+            if not isinstance(risk_indicators, dict):
+                risk_indicators = {}
+
+            entry_price = safe_float(
+                current_market_prices.get(current_market),
+                default=None
+            )
+
+            atr = safe_float(
+                risk_indicators.get("atr14"),
+                default=None
+            )
+
+            support = safe_float(
+                risk_indicators.get("support"),
+                default=None
+            )
+
+            resistance = safe_float(
+                risk_indicators.get("resistance"),
+                default=None
+            )
+
+            swing_support = safe_float(
+                risk_indicators.get("swing_support"),
+                default=None
+            )
+
+            swing_resistance = safe_float(
+                risk_indicators.get("swing_resistance"),
+                default=None
+            )
 
             if (
                 entry_price is not None
@@ -1990,8 +2021,9 @@ async def ai_market_analysis(
                         actual_reward_3 / actual_risk, 2
                     ) if actual_risk > 0 else None
                 }
-                if not all(
-                    level is not None and level > 0
+                risk_levels_valid = all(
+                    level is not None
+                    and level > 0
                     for level in (
                         entry_price,
                         stop_loss,
@@ -1999,8 +2031,42 @@ async def ai_market_analysis(
                         take_profit_2,
                         take_profit_3
                     )
-                ):
+                )
+
+                if direction == "LONG":
+                    risk_levels_valid = (
+                        risk_levels_valid
+                        and stop_loss < entry_price
+                        and take_profit_1 > entry_price
+                        and take_profit_2 > entry_price
+                        and take_profit_3 > entry_price
+                    )
+
+                elif direction == "SHORT":
+                    risk_levels_valid = (
+                        risk_levels_valid
+                        and stop_loss > entry_price
+                        and take_profit_1 < entry_price
+                        and take_profit_2 < entry_price
+                        and take_profit_3 < entry_price
+                    )
+                if not risk_levels_valid:
                     risk = None
+
+                if risk is not None:
+                    if direction == "LONG":
+                        targets_ordered = (
+                            take_profit_1 < take_profit_2
+                            < take_profit_3
+                        )
+                    else:
+                        targets_ordered = (
+                            take_profit_1 > take_profit_2
+                            > take_profit_3
+                        )
+
+                    if not targets_ordered:
+                        risk = None
 
         signals[current_market] = {
             "direction": direction,
@@ -2057,7 +2123,7 @@ async def ai_market_analysis(
             "long_neutral": long_neutral,
             "trend_conflict": trend_conflict,
             "momentum_conflict": momentum_conflict,
-            "timeframes_analyzed": len(timeframe_data),
+            "timeframes_analyzed": len(processed_timeframes),
             "details": details
         }
        
@@ -2716,27 +2782,15 @@ async def ai_market_analysis(
                         else diagnostic_stop > diagnostic_entry
                     )
 
-                    targets_correct_side = all(
-                        target > diagnostic_entry
-                        if test_direction == "LONG"
-                        else target < diagnostic_entry
-                        for target in diagnostic_targets
-                    )
-
-                    
-                    targets_ordered = (
+                                    targets_ordered = (
                         diagnostic_targets[0]
-                        <= diagnostic_targets[1]
-                        <= diagnostic_targets[2]
+                        < diagnostic_targets[1]
+                        < diagnostic_targets[2]
                         if test_direction == "LONG"
                         else diagnostic_targets[0]
-                        >= diagnostic_targets[1]
-                        >= diagnostic_targets[2]
+                        > diagnostic_targets[1]
+                        > diagnostic_targets[2]
                     )
-
-                    stop_within_limit = (
-                        diagnostic_risk
-                        <= diagnostic_max_distance + 0.00000001
                     )
 
                     duplicate_targets = (
@@ -3512,32 +3566,62 @@ async def ai_market_analysis(
         len(markets_to_check) * len(ANALYSIS_TIMEFRAMES)
     )
 
-    loaded_timeframes = sum(
-        len(timeframe_data)
-        for timeframe_data in results.values()
-    )
+    loaded_timeframes = 0
 
     risk_ready_markets = 0
 
     for checked_market in markets_to_check:
-        market_price = current_market_prices.get(
-            checked_market
-        )
 
-        market_4h = results.get(
+        market_signal = signals.get(
             checked_market, {}
-        ).get("4h")
-
-        market_indicators = (
-            market_4h.get("indicators", {})
-            if market_4h else {}
         )
 
-        market_atr = market_indicators.get("atr14")
+        if not isinstance(market_signal, dict):
+            market_signal = {}
+
+        analyzed_count = safe_float(
+            market_signal.get("timeframes_analyzed"),
+            default=0
+        )
+
+        loaded_timeframes += max(
+            0, int(analyzed_count)
+        )
+
+        market_price = safe_float(
+            current_market_prices.get(checked_market),
+            default=None
+        )
+
+        market_data = results.get(
+            checked_market, {}
+        )
+
+        if not isinstance(market_data, dict):
+            market_data = {}
+
+        market_4h = market_data.get("4h")
+
+        if not isinstance(market_4h, dict):
+            market_4h = {}
+
+        market_indicators = market_4h.get(
+            "indicators", {}
+        )
+
+        if not isinstance(market_indicators, dict):
+            market_indicators = {}
+
+        market_atr = safe_float(
+            market_indicators.get("atr14"),
+            default=None
+        )
 
         if (
-            safe_float(market_price) > 0
-            and safe_float(market_atr) > 0
+            market_price is not None
+            and market_price > 0
+            and market_atr is not None
+            and market_atr > 0
         ):
             risk_ready_markets += 1
 
