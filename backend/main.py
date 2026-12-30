@@ -3074,13 +3074,12 @@ async def ai_market_analysis(
 
         risk_directions = risk_diagnostics.get("directions") or {}
 
-        signals[current_market]["risk_long"] = (
-            risk_directions.get("LONG")
-        )
+        risk_diagnostics["risk_long"] = risk_directions.get("LONG")
+        risk_diagnostics["risk_short"] = risk_directions.get("SHORT")
 
-        signals[current_market]["risk_short"] = (
-            risk_directions.get("SHORT")
-        )
+        signals[current_market]["risk_diagnostics"] = risk_diagnostics
+        signals[current_market]["risk_long"] = risk_directions.get("LONG")
+        signals[current_market]["risk_short"] = risk_directions.get("SHORT")
         
         # SIGNAL & RISK INTEGRATION 4.1
 
