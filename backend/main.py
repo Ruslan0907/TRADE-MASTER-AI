@@ -1694,13 +1694,13 @@ async def ai_market_analysis(
 
         if long_timeframes:
             explanation.append(
-                "LONG поддерживают таймфреймы: "
+                "Бычий баланс поддерживают таймфреймы: "
                 + ", ".join(long_timeframes) + "."
             )
 
         if short_timeframes:
             explanation.append(
-                "SHORT поддерживают таймфреймы: "
+                "Медвежий баланс поддерживают таймфреймы: "
                 + ", ".join(short_timeframes) + "."
             )
 
