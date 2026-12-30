@@ -2719,7 +2719,6 @@ async def ai_market_analysis(
                     if (
                         not diagnostic_passed
                         or stop_quality == "POOR"
-                        or entry_quality == "POOR"
                     ):
                         risk_level = "HIGH"
 
