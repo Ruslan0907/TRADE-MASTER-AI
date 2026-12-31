@@ -3657,40 +3657,41 @@ async def ai_market_analysis(
 # TOP 100 BATCH ANALYSIS
 # ==========================================
 
+
 def extract_batch_score(data):
     """
-    Extract the best available signal quality score.
-    Does not modify the original analysis.
+    Extract signal quality without mixing it with Risk Diagnostics scores.
     """
 
-    score_keys = {
-        "final_trade_score",
-        "final_score",
-        "signal_quality",
-        "trade_quality_score"
-    }
+    signal_scores = []
+    trade_quality_scores = []
 
-    found_scores = []
+    def collect(obj):
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if key == "signal_quality":
+                        signal_scores.append(float(value))
+                    elif key == "trade_quality_score":
+                        trade_quality_scores.append(float(value))
 
-    def scan(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if (
-                    key.lower() in score_keys
-                    and isinstance(item, (int, float))
-                ):
-                    found_scores.append(float(item))
+                elif isinstance(value, (dict, list)):
+                    collect(value)
 
-                if isinstance(item, (dict, list)):
-                    scan(item)
+        elif isinstance(obj, list):
+            for item in obj:
+                collect(item)
 
-        elif isinstance(value, list):
-            for item in value:
-                scan(item)
+    collect(data)
 
-    scan(data)
+    if signal_scores:
+        return round(sum(signal_scores) / len(signal_scores), 2)
 
-    return max(found_scores, default=0.0)
+    if trade_quality_scores:
+        return round(sum(trade_quality_scores) / len(trade_quality_scores), 2)
+
+    return 0.0
+
 
 
 @app.get("/scanner/analyze-top100")
