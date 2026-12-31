@@ -3653,5 +3653,180 @@ async def ai_market_analysis(
         "errors": errors,
         "signals": signals
     }
+# ==========================================
+# TOP 100 BATCH ANALYSIS
+# ==========================================
+
+def extract_batch_score(data):
+    """
+    Extract the best available signal quality score.
+    Does not modify the original analysis.
+    """
+
+    score_keys = {
+        "final_trade_score",
+        "final_score",
+        "signal_quality",
+        "trade_quality_score"
+    }
+
+    found_scores = []
+
+    def scan(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if (
+                    key.lower() in score_keys
+                    and isinstance(item, (int, float))
+                ):
+                    found_scores.append(float(item))
+
+                if isinstance(item, (dict, list)):
+                    scan(item)
+
+        elif isinstance(value, list):
+            for item in value:
+                scan(item)
+
+    scan(data)
+
+    return max(found_scores, default=0.0)
+
+
+@app.get("/scanner/analyze-top100")
+async def scanner_analyze_top100(
+    batch_size: int = Query(default=5, ge=1, le=10),
+    offset: int = Query(default=0, ge=0),
+    min_volume_usdt: float = Query(default=1000000, ge=0)
+):
+    try:
+        # Load available TOP 100 markets
+        scanner_data = await scanner_top100(
+            limit=100,
+            min_volume_usdt=min_volume_usdt,
+            market="both"
+        )
+
+        # Collect available markets by symbol
+        available_symbols = {}
+
+        scanner_results = scanner_data.get("results", {})
+
+        for market_name in ("spot", "swap"):
+            market_data = scanner_results.get(
+                market_name, {}
+            )
+
+            coins = market_data.get("coins", [])
+
+            for coin in coins:
+                symbol = str(
+                    coin.get("symbol", "")
+                ).upper().strip()
+
+                if not symbol:
+                    continue
+
+                if symbol not in available_symbols:
+                    available_symbols[symbol] = set()
+
+                available_symbols[symbol].add(market_name)
+
+        all_symbols = list(available_symbols.keys())
+
+        total_available = len(all_symbols)
+
+        # Select current batch
+        selected_symbols = all_symbols[
+            offset:offset + batch_size
+        ]
+
+        analyzed = []
+        errors = {}
+
+        # Analyze symbols sequentially to protect OKX and Render
+        for symbol in selected_symbols:
+
+            markets = available_symbols[symbol]
+
+            if markets == {"spot", "swap"}:
+                market_filter = "both"
+            elif "spot" in markets:
+                market_filter = "spot"
+            else:
+                market_filter = "swap"
+
+            try:
+                analysis_result = await ai_market_analysis(
+                    symbol=symbol,
+                    market=market_filter
+                )
+
+                if not isinstance(analysis_result, dict):
+                    raise ValueError(
+                        "Invalid analysis response"
+                    )
+
+                signals = analysis_result.get(
+                    "signals", {}
+                )
+
+                rank_score = extract_batch_score(
+                    signals
+                )
+
+                analyzed.append({
+                    "symbol": symbol,
+                    "available_markets": sorted(markets),
+                    "analysis_status": analysis_result.get(
+                        "status", "unknown"
+                    ),
+                    "rank_score": round(rank_score, 2),
+                    "signals": signals
+                })
+
+            except Exception as e:
+                errors[symbol] = str(e)
+
+        # Sort by available signal quality score
+        analyzed.sort(
+            key=lambda item: item["rank_score"],
+            reverse=True
+        )
+
+        next_offset = offset + len(selected_symbols)
+
+        return {
+            "status": (
+                "success" if not errors else "partial"
+            ),
+            "scanner": "TRADE MASTER AI",
+            "version": "1.0",
+            "analysis_type": "TOP 100 BATCH",
+            "total_available": total_available,
+            "batch_size": batch_size,
+            "offset": offset,
+            "processed": len(analyzed),
+            "failed": len(errors),
+            "next_offset": (
+                next_offset
+                if next_offset < total_available
+                else None
+            ),
+            "ranking": (
+                "Available final trade score / signal quality"
+            ),
+            "results": analyzed,
+            "errors": errors
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"TOP 100 batch analysis error: {str(e)}"
+        )
     
 
